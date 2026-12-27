@@ -5,6 +5,9 @@ $sjyidQuery = trim($_GET['sjyid'] ?? '');
 $dateInput = trim($_GET['date'] ?? '');
 $date = date('Ymd');
 $error = '';
+$catInput = $_GET['cat'] ?? '';
+$catFilter = in_array($catInput, ['train', 'tram', 'bus', 'other'], true) ? $catInput : '';
+$lineFilter = trim($_GET['line'] ?? '');
 $numberCandidates = $number === '' ? [] : [$number];
 if (preg_match('/:(\d+)$/', $number, $numberMatch)) {
     $numberCandidates[] = $numberMatch[1];
@@ -36,7 +39,18 @@ if ($searchType === 'number' && $dateInput === '') {
     $error = $error ?: 'Bitte ein gültiges Datum im Format TT.MM.JJJJ eingeben.';
 }
 
+// GTFS route_type (inkl. erweiterte Typen) auf Zug, Tram, Bus oder Sonstige abbilden
+function tripCategory($type): string {
+    if ($type === null || $type === '') return 'other';
+    $t = (int) $type;
+    if ($t === 2 || ($t >= 100 && $t < 200) || ($t >= 300 && $t < 500)) return 'train';
+    if ($t === 0 || ($t >= 900 && $t < 1000)) return 'tram';
+    if ($t === 3 || $t === 11 || ($t >= 200 && $t < 300) || ($t >= 700 && $t < 900)) return 'bus';
+    return 'other';
+}
+
 $results = [];
+$hasRouteInfo = false;
 $sjyidResults = [];
 $formattedDate = strlen($date) === 8 ? substr($date, 0, 4) . '-' . substr($date, 4, 2) . '-' . substr($date, 6, 2) : date('Y-m-d');
 $dbFile = __DIR__ . '/transit.sqlite';
@@ -48,9 +62,14 @@ if ($searchType === 'number' && $number !== '' && $error === '' && file_exists($
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
         ]);
 
+        // Ältere Datenbanken kennen route_type und route_short_name noch nicht
+        $tripColumns = array_column($pdo->query('PRAGMA table_info(trips)')->fetchAll(), 'name');
+        $hasRouteInfo = in_array('route_type', $tripColumns, true) && in_array('route_short_name', $tripColumns, true);
+        $routeSelect = $hasRouteInfo ? ', t.route_type, t.route_short_name' : '';
+
         $numberPlaceholders = implode(', ', array_fill(0, count($numberCandidates), '?'));
         $stmt = $pdo->prepare("
-            SELECT DISTINCT t.destination, t.sjyid, t.hints
+            SELECT DISTINCT t.destination, t.sjyid, t.hints$routeSelect
             FROM trips t
             JOIN service_dates d ON d.service_id = t.service_id
             WHERE t.trip_short_name IN ($numberPlaceholders) AND d.date = ?
@@ -58,10 +77,35 @@ if ($searchType === 'number' && $number !== '' && $error === '' && file_exists($
         $stmt->execute([...$numberCandidates, (int) $date]);
         $results = $stmt->fetchAll();
 
+        foreach ($results as &$resultRow) {
+            $resultRow['cat'] = $hasRouteInfo ? tripCategory($resultRow['route_type']) : '';
+            $resultRow['line'] = $hasRouteInfo ? (string) $resultRow['route_short_name'] : '';
+        }
+        unset($resultRow);
+
+        // Filter aus dem Suchformular (nur mit neuer Datenbank möglich)
+        if ($hasRouteInfo && ($catFilter !== '' || $lineFilter !== '')) {
+            $results = array_values(array_filter($results, function ($row) use ($catFilter, $lineFilter) {
+                return ($catFilter === '' || $row['cat'] === $catFilter)
+                    && ($lineFilter === '' || strcasecmp($row['line'], $lineFilter) === 0);
+            }));
+        }
+
     } catch (Exception $e) {
         $error = 'Datenbankfehler bei der Abfrage.';
     }
 }
+
+// Genau eine Fahrt gefunden: gleich öffnen. Der Redirect landet nicht im Verlauf,
+// "Zurück" führt also wieder zur Suche und nicht in eine Schleife.
+if ($searchType === 'number' && $error === '' && count($results) > 0) {
+    $uniqueSjyids = array_unique(array_column($results, 'sjyid'));
+    if (count($uniqueSjyids) === 1 && reset($uniqueSjyids) !== '') {
+        header('Location: https://nowe.stellwerksim.ch/trip/?sjyid=' . urlencode((string) reset($uniqueSjyids)) . '&date=' . $formattedDate);
+        exit;
+    }
+}
+
 
 if ($searchType === 'sjyid' && $sjyidQuery !== '' && $error === '') {
     if (strlen($sjyidQuery) > 200) {
@@ -139,6 +183,7 @@ if ($searchType === 'sjyid' && $sjyidQuery !== '' && $error === '') {
     <ul class="menu-list">
         <li><a class="menu-link" href="../">Abfahrten</a></li>
         <li><a class="menu-link" href="../arrival/">Ankünfte</a></li>
+        <li><a class="menu-link" href="../fahrplan/">Soll-Fahrplan</a></li>
         <li><a class="menu-link" href="../GTFS/">Fahrten- und SJYID-Suche</a></li>
         <li><a class="menu-link" href="../formation-new/">Formationssuche</a></li>
         <li><a class="menu-link" href="../trip/">Trip-Suche</a></li>
@@ -150,7 +195,7 @@ if ($searchType === 'sjyid' && $sjyidQuery !== '' && $error === '') {
         <h1>Fahrten- und SJYID-Suche</h1>
     </section>
 
-    <form class="gtfs-form" method="GET" action="">
+    <form class="gtfs-form" id="number-form" method="GET" action="">
         <input type="hidden" name="search" value="number">
         <div class="gtfs-field gtfs-field--number">
             <label for="number">Fahrtnummer:</label>
@@ -165,6 +210,16 @@ if ($searchType === 'sjyid' && $sjyidQuery !== '' && $error === '') {
         </div>
         <button type="submit">Suchen</button>
     </form>
+
+    <div class="gtfs-filterbar">
+        <span class="filter-label">Filter:</span>
+        <?php foreach (['' => 'Alle', 'train' => 'Zug', 'tram' => 'Tram', 'bus' => 'Bus'] as $catKey => $catLabel): ?>
+            <label class="filter-btn<?= $catFilter === $catKey ? ' active' : '' ?>">
+                <input type="radio" name="cat" value="<?= $catKey ?>" form="number-form"<?= $catFilter === $catKey ? ' checked' : '' ?>><?= $catLabel ?>
+            </label>
+        <?php endforeach; ?>
+        <input type="text" name="line" form="number-form" class="gtfs-line-input" value="<?= htmlspecialchars($lineFilter) ?>" placeholder="Linie (z.B. S1, 31)" maxlength="12" autocomplete="off" aria-label="Linie">
+    </div>
 
     <form class="gtfs-form gtfs-sjyid-form" method="GET" action="">
         <input type="hidden" name="search" value="sjyid">
@@ -220,6 +275,7 @@ if ($searchType === 'sjyid' && $sjyidQuery !== '' && $error === '') {
                 <a href="<?= htmlspecialchars($noweUrl) ?>" class="gtfs-trip-row">
                     <span class="gtfs-trip-top">
                         <?= htmlspecialchars($number) ?>
+                        <?php if ($row['line'] !== ''): ?><span class="gtfs-trip-line"><?= htmlspecialchars($row['line']) ?></span><?php endif; ?>
                         <span class="gtfs-trip-sjyid">(<?= htmlspecialchars($row['sjyid']) ?>)</span>
                     </span>
                     <span class="gtfs-trip-bottom">
@@ -245,6 +301,17 @@ if ($searchType === 'sjyid' && $sjyidQuery !== '' && $error === '') {
             // Ungültige Daten verwirft der Picker selbst (Wert wird leer)
             datePicker.value = `${match[3]}-${match[2]}-${match[1]}`;
         }
+
+        const numberForm = document.getElementById('number-form');
+        document.querySelectorAll('.gtfs-filterbar input[type="radio"]').forEach(radio => {
+            radio.addEventListener('change', () => {
+                document.querySelectorAll('.gtfs-filterbar .filter-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.contains(radio));
+                });
+                // Läuft bereits eine Suche, gleich neu suchen
+                if (numberInput.value !== '' && dateInput.value.length === 10) numberForm.requestSubmit();
+            });
+        });
 
         numberInput.addEventListener('input', () => {
             numberInput.value = numberInput.value.replace(/\D/g, '');
