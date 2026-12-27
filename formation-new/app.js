@@ -6,6 +6,7 @@ import { initHeaderHeight, blockZoom } from '../shared/header.js';
 import { showVerkehrstage } from '../shared/verkehrstage.js';
 import { initDidokSources, resolveAbbreviations, sameStopName } from '../script/didok-sources.js';
 import { FORMATION_EVU_NAMES, evuFromCode, codeFromEvu } from '../shared/formation-operators.js';
+import { loaderHtml } from '../shared/loader.js';
 
 let tripRefreshTimer = null;
 let markerRefreshTimer = null;
@@ -207,7 +208,7 @@ async function fetchFormation() {
         }
     }
 
-    resultDiv.innerHTML = `<div class="info-message">⏳ Lade Formation...</div>`;
+    resultDiv.innerHTML = `<div class="info-message">${loaderHtml('Lade Formation')}</div>`;
 
     const operators = evu ? [evu] : FORMATION_EVU_NAMES;
     let foundData = null;
@@ -216,7 +217,7 @@ async function fetchFormation() {
     const errors = [];
 
     for (const operator of operators) {
-        resultDiv.innerHTML = `<div class="info-message">⏳ Suche bei ${operator}...</div>`;
+        resultDiv.innerHTML = `<div class="info-message">${loaderHtml(`Suche bei ${escapeHtml(operator)}`)}</div>`;
 
         try {
             const response = await fetch(`./proxy.php?trainNumber=${encodeURIComponent(train)}&operationDate=${encodeURIComponent(date)}&evu=${encodeURIComponent(operator)}`);

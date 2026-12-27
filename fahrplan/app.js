@@ -1,6 +1,7 @@
 // Soll-Fahrplan aus der GTFS-Datenbank, ohne API (GTFS/fahrplan.php). Abfahrts-/Ankunftstafel und Trip.
 import { initDidokSources, resolveAbbreviations } from '../script/didok-sources.js';
 import { getLineType, gtfsLine } from '../shared/line-type.js';
+import { loaderHtml } from '../shared/loader.js';
 
 const ENDPOINT = '../GTFS/fahrplan.php';
 const PAGE = 40;
@@ -35,6 +36,7 @@ async function load(query) {
 }
 
 const note = (text) => `<div class="fp-note">${esc(text)}</div>`;
+const loading = (text) => `<div class="fp-note">${loaderHtml(text)}</div>`;
 const fmtDate = (iso) => iso.split('-').reverse().join('.');
 const weekday = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit' });
 
@@ -173,7 +175,7 @@ async function toggleRow(row) {
     const request = ++expansionSequence;
     const chainRow = document.createElement('tr');
     chainRow.className = 'fp-chain-row';
-    chainRow.innerHTML = `<td colspan="4">${note('Lade Fahrt…')}</td>`;
+    chainRow.innerHTML = `<td colspan="4">${loading('Lade Fahrt')}</td>`;
     row.after(chainRow);
     expandedRow = row;
     row.classList.add('fp-expanded');
@@ -235,7 +237,7 @@ async function showBoard(push = true) {
     syncForm();
     if (cmp.on) return showCompare(push);
     if (push) pushState();
-    $('fp-view').innerHTML = note('Lade Fahrplan…');
+    $('fp-view').innerHTML = loading('Lade Fahrplan');
     const data = await load({ station: state.station, date: state.date, time: state.time, mode: state.mode, limit: state.limit });
     boardRows = data.rows;
     renderBoard();
@@ -248,7 +250,7 @@ async function showTrip(push = true) {
     $('fp-filter-bar').hidden = true;
     syncForm();
     if (push) pushState();
-    $('fp-view').innerHTML = note('Lade Fahrt…');
+    $('fp-view').innerHTML = loading('Lade Fahrt');
     const data = await load(state.trip ? { sjyid: state.trip, date: state.date } : { id: state.tripId, date: state.date });
     const t = data.trip;
     state.tripKey = tripKey({ sjyid: t.sjyid, id: t.id });
@@ -493,7 +495,7 @@ async function showCompare(push = true) {
     date2Input.value = date2;
     if (!state.station) { $('fp-view').innerHTML = note('Bahnhof wählen.'); return; }
     if (push) pushState();
-    $('fp-view').innerHTML = note('Lade Vergleich…');
+    $('fp-view').innerHTML = loading('Lade Vergleich');
     const q = { station: state.station, time: state.time, until: '23:59', mode: state.mode, limit: 1500 };
     const [a, b] = await Promise.all([load({ ...q, date: state.date }), load({ ...q, date: date2 })]);
     const A = cmpRows(a.rows);
