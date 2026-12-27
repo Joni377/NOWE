@@ -407,7 +407,8 @@ input::focus {
     font-weight: 600;
 }
 
-.formation-panel { display: none; padding: 4px 0 14px; background: var(--board-row); }
+/* Über dem Zugpunkt (z-index 3 in shared/stop-chain.css), damit der Punkt beim Aufklappen verdeckt wird */
+.formation-panel { display: none; position: relative; z-index: 4; padding: 4px 0 14px; background: var(--board-row); }
 .formation-stop.is-open .formation-panel { display: block; }
 .formation-strip { min-width: 0; --wagon-w: 58px; }
 .formation-scroll { overflow-x: auto; padding: 0 12px; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }

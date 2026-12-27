@@ -1,4 +1,4 @@
-import { initDidokSources, resolveAbbreviation } from '../script/didok-sources.js';
+import { initDidokSources, resolveAbbreviation, sameStopName } from '../script/didok-sources.js';
 import { resolveOperatorName } from '../shared/operators.js';
 import { categoryFromMode } from '../shared/service-category.js';
 
@@ -67,12 +67,17 @@ export async function fetchDepartures(stopId, queryTime = null) {
         if (stationName) {
             console.log(`🔄 DIDOK-Fallback: "${stopId}" → "${stationName}"`);
             const results = await searchStops(stationName);
-            if (results && results.length > 0) {
-                actualStopId = String(results[0].ref);
+            // Nur exakter Namenstreffer: die API liefert bei unbekanntem Namen ähnliche Halte
+            // (z. B. Triengen (WT), Industriestrasse für TRW). Diese dürfen nicht geladen werden.
+            const match = results?.find(r => sameStopName(r.name, stationName));
+            if (match) {
+                actualStopId = String(match.ref);
                 console.log(`✓ Aufgelöst zu SLOID: "${actualStopId}"`);
-            } else {
-                console.warn(`⚠️ DIDOK-Code konnte nicht aufgelöst werden: ${stopId}`);
+            } else if (/^\d+$/.test(String(stopId))) {
+                // Numerische Codes (UIC) akzeptiert die API direkt
                 actualStopId = String(stopId);
+            } else {
+                throw new Error(`Halt "${stopId}" (${stationName}) ist in der API nicht vorhanden`);
             }
         }
 

@@ -804,7 +804,8 @@ function checkDidokMappings(query) {
 async function resolveStopIdByName(name) {
     try {
         const results = await searchStops(name);
-        const match = results?.find(r => r.name === name) || results?.[0];
+        // Nur exakter Namenstreffer, sonst wird ein Nachbarhalt geladen
+        const match = results?.find(r => didokSources.sameStopName(r.name, name));
         return match ? String(match.ref) : null;
     } catch (err) {
         console.error(`Namensauflösung fehlgeschlagen für "${name}":`, err);
