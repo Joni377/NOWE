@@ -291,10 +291,44 @@ function getDepartureSortTime(departure) {
 
 // ─── Board laden ──────────────────────────────────────────────────────────────
 
+// ─── Gruppierte Suchbegriffe (groupedStations) ───────────────────────────────
+// Ein Eintrag wie 'Vignogn': ['ch:1:sloid:…', 'ch:1:sloid:…'] ergibt die Vereinigung
+// der Stationen, die für jedes Mitglied in combinedStations/includedStations definiert sind.
+// Mitglieder können IDs oder Stationsnamen sein. Ohne Eintrag wird null zurückgegeben.
+async function resolveGroupedStation(key) {
+    const members = window.groupedStations?.[key];
+    if (!members) return null;
+
+    const ids = new Set();
+    for (const member of members) {
+        let memberIds;
+        if (window.combinedStations?.[member]) {
+            memberIds = window.combinedStations[member];
+        } else if (window.includedStations?.[member]) {
+            memberIds = window.includedStations[member];
+        } else if (/^ch:1:sloid:\d+$/.test(member)) {
+            memberIds = [member];
+        } else {
+            const id = STATION_NAME_TO_ID[member] || await mapStationNameToId(member);
+            memberIds = id ? [id] : [];
+        }
+        memberIds.forEach(id => ids.add(id));
+    }
+    return ids.size > 0 ? [...ids] : null;
+}
+
 async function loadBoard(stopId = STOP_ID, date = QUERY_DATE, time = QUERY_TIME, opts = {}) {
     if (!stopId) return;
     let idsToFetch = [stopId];
-    
+
+    // 0. Gruppierte Suchbegriffe (window.groupedStations, z. B. "Vignogn"): Stationen werden
+    //    über die Definitionen ihrer Mitglieder in combined/included aufgelöst
+    const groupedIds = await resolveGroupedStation(stopId);
+    if (groupedIds) {
+        console.log(`✓ Gefunden in groupedStations: ${stopId}`, groupedIds);
+        idsToFetch = groupedIds;
+    }
+
     // 1. Versuche, nach ID zu suchen (EINSEITIG: nur wenn stopId ein Key ist)
     if (COMBINED_STATIONS[stopId]) {
         console.log(`✓ Gefunden in COMBINED_STATIONS: ${stopId}`);
