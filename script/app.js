@@ -291,12 +291,23 @@ function getDepartureSortTime(departure) {
 
 // ─── Board laden ──────────────────────────────────────────────────────────────
 
+// Kürzel bzw. Alternativnamen auf den eigentlichen Gruppenschlüssel abbilden (window.groupedStationAliases)
+function resolveGroupAlias(key) {
+    const aliases = window.groupedStationAliases || {};
+    return aliases[key.trim().toUpperCase()] || key;
+}
+
 // Vorschläge für gruppierte Suchbegriffe, die zur Eingabe passen (Teiltreffer, ohne Groß-/Kleinschreibung)
 function groupSuggestionsHtml(q) {
     const needle = q.trim().toLowerCase();
     if (!needle || !window.groupedStations) return '';
-    return Object.keys(window.groupedStations)
-        .filter(key => key.toLowerCase().includes(needle))
+    const aliases = window.groupedStationAliases || {};
+    const keys = new Set(Object.keys(window.groupedStations)
+        .filter(key => key.toLowerCase().includes(needle)));
+    Object.entries(aliases)
+        .filter(([alias]) => alias.toLowerCase().includes(needle))
+        .forEach(([, key]) => { if (window.groupedStations[key]) keys.add(key); });
+    return [...keys]
         .map(key => `
             <li data-id="${key}" data-name="${key}" class="group-match">
                 <span class="dd-name">${key}</span>
@@ -311,6 +322,7 @@ function groupSuggestionsHtml(q) {
 // der Stationen, die für jedes Mitglied in combinedStations/includedStations definiert sind.
 // Mitglieder können IDs oder Stationsnamen sein. Ohne Eintrag wird null zurückgegeben.
 async function resolveGroupedStation(key) {
+    key = resolveGroupAlias(key);
     const members = window.groupedStations?.[key];
     if (!members) return null;
 
