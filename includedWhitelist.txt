@@ -46,4 +46,4 @@ stazione sud
 stazione est
 (lago)
 staziun
-stazione est
+staziun/posta
