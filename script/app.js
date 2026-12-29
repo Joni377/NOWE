@@ -323,6 +323,13 @@ async function resolveGroupedStation(key) {
             memberIds = window.includedStations[member];
         } else if (/^ch:1:sloid:\d+$/.test(member)) {
             memberIds = [member];
+        } else if (/^[A-Z0-9]{2,6}$/.test(member) && (await initDidokSources(), resolveAbbreviations(member)).length > 0) {
+            // DiDok-Kürzel (z. B. "VIG"): alle zugehörigen Stationsnamen auflösen
+            memberIds = [];
+            for (const name of resolveAbbreviations(member)) {
+                const id = STATION_NAME_TO_ID[name] || await mapStationNameToId(name);
+                if (id) memberIds.push(id);
+            }
         } else {
             const id = STATION_NAME_TO_ID[member] || await mapStationNameToId(member);
             memberIds = id ? [id] : [];

@@ -4,6 +4,6 @@
 // Die Stationen ergeben sich aus den Definitionen der Mitglieder in combinedStations
 // bzw. includedStations.
 window.groupedStations = {
-    'Vignogn': ['Vignogn, vitg', 'Vignogn, Baselgia'],
+    'Vignogn': ['VIG'],
     'Langenthal, Schoren': ['Langenthal, Schoren-Ochsen', 'Langenthal, Schoren-Eisbahn'],
 };
