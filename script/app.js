@@ -291,6 +291,21 @@ function getDepartureSortTime(departure) {
 
 // ─── Board laden ──────────────────────────────────────────────────────────────
 
+// Vorschläge für gruppierte Suchbegriffe, die zur Eingabe passen (Teiltreffer, ohne Groß-/Kleinschreibung)
+function groupSuggestionsHtml(q) {
+    const needle = q.trim().toLowerCase();
+    if (!needle || !window.groupedStations) return '';
+    return Object.keys(window.groupedStations)
+        .filter(key => key.toLowerCase().includes(needle))
+        .map(key => `
+            <li data-id="${key}" data-name="${key}" class="group-match">
+                <span class="dd-name">${key}</span>
+                <span class="dd-code-center">(Gruppe)</span>
+                <span class="dd-id">${window.groupedStations[key].length} Stationen</span>
+            </li>`)
+        .join('');
+}
+
 // ─── Gruppierte Suchbegriffe (groupedStations) ───────────────────────────────
 // Ein Eintrag wie 'Vignogn': ['ch:1:sloid:…', 'ch:1:sloid:…'] ergibt die Vereinigung
 // der Stationen, die für jedes Mitglied in combinedStations/includedStations definiert sind.
@@ -973,6 +988,8 @@ function initStopSearch() {
         searchDebounce = setTimeout(async () => {
             try {
                 await initDidokSources();
+                // 0. Gruppierte Suchbegriffe (groupedStations) stehen immer ganz oben
+                const groupHtml = groupSuggestionsHtml(q);
                 // 1. Zuerst in didokmapping prüfen (Exakter Match für Kürzel/Nummer)
                 const didokResults = checkDidokMappings(q);
 
@@ -980,7 +997,7 @@ function initStopSearch() {
                     console.log(`✓ didokmapping Match: "${q}" → ${didokResults.length} Treffer`, didokResults.map(r => r.name));
                     // Bei direktem Match ist die Eingabe oft das Kürzel selbst
                     // Der erste Treffer behält das Kürzel als ID, weitere werden beim Klick über den Namen aufgelöst
-                    dropdown.innerHTML = didokResults.map((didokResult, index) => {
+                    dropdown.innerHTML = groupHtml + didokResults.map((didokResult, index) => {
                         const displayCode = q.toUpperCase() !== didokResult.id.toUpperCase() ? q.toUpperCase() : '';
                         return `
                         <li data-id="${didokResult.id}" data-name="${didokResult.name}"${index > 0 ? ' data-resolve-name="1"' : ''} class="didok-match">
@@ -999,13 +1016,13 @@ function initStopSearch() {
                 const results = await searchStops(q);
 
                 if (!results || results.length === 0) {
-                    dropdown.innerHTML = '<li class="no-res">Keine Treffer</li>';
+                    dropdown.innerHTML = groupHtml || '<li class="no-res">Keine Treffer</li>';
                     dropdown.classList.remove('hidden');
                     return;
                 }
 
                 // Generiere Dropdown-Liste und suche für jeden API-Treffer das Kürzel
-                dropdown.innerHTML = results.map(r => {
+                dropdown.innerHTML = groupHtml + results.map(r => {
                     let shortcut = '';
                     
                     shortcut = findAbbreviationByName(r.name) || '';
