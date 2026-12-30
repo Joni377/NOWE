@@ -13,7 +13,7 @@ import { parseCountdownTime } from './countdown.js';
 const MIN_SPAN_MIN = 20;      // kleinster Sprung bei Früher (erster Versuch)
 const MAX_SPAN_MIN = 180;     // grösster Sprung bei Früher
 const RETRY_MIN_SPAN_MIN = 5; // kleinster Sprung bei den Wiederholungen
-const MAX_RETRIES = 3;        // zusätzliche Abfragen, bis das Fenster lückenlos anschliesst
+const MAX_RETRIES = 2;        // zusätzliche Abfragen, bis das Fenster lückenlos anschliesst (API-Limit schonen)
 
 export function pagingTime(dep) {
     const date = parseCountdownTime(dep.timetabledIso || dep.estimatedIso);
@@ -57,33 +57,41 @@ export function nextWindowStart(results) {
     return new Date(start);
 }
 
-function earlierSpanMinutes(results) {
-    const first = windowFirst(results);
+function earlierSpanMinutes(results, oldStart) {
     const reach = windowReach(results);
-    if (first === null || reach === null) return MIN_SPAN_MIN;
-    const span = Math.round((reach - first) / 60000);
+    if (reach === null) return MIN_SPAN_MIN;
+    const span = Math.round((reach - oldStart) / 60000);
     return Math.min(MAX_SPAN_MIN, Math.max(MIN_SPAN_MIN, span));
 }
 
 /**
  * Lädt das Fenster vor dem bisherigen. Die API kann nur ab einer Zeit vorwärts
- * liefern. Reichen die Ergebnisse nicht bis zur bisher ersten Fahrt (dichterer
- * Takt als vorher), wird der Sprung halbiert und neu abgefragt.
+ * liefern. Das neue Fenster muss bis zur Startzeit des bisherigen reichen
+ * (oldStart, ms). Nicht die erste Fahrt als Ziel nehmen: verspätete Züge mit
+ * früherer Fahrplanzeit stehen oben in der Liste und würden den Sprung
+ * verfälschen. Reichen die Ergebnisse nicht (dichterer Takt als vorher), wird
+ * der Sprung halbiert und neu abgefragt. Scheitert eine Wiederholung (z.B.
+ * Rate-Limit), bleibt das letzte gültige Ergebnis.
  *
  * fetchWindow(startDate) muss die Ergebnisse pro Station als Array von Arrays
  * liefern. Rückgabe: { start: Date, results }.
  */
-export async function loadEarlierWindow({ oldResults, fetchWindow }) {
-    const target = windowFirst(oldResults);
-    let span = earlierSpanMinutes(oldResults);
+export async function loadEarlierWindow({ oldResults, oldStart, fetchWindow }) {
+    let span = earlierSpanMinutes(oldResults, oldStart);
+    let best = null;
     for (let attempt = 0; ; attempt++) {
-        const start = new Date(target - span * 60000);
-        const results = await fetchWindow(start);
-        const reach = windowReach(results);
-        const gapless = reach === null || reach >= target;
-        if (gapless || attempt >= MAX_RETRIES || span <= RETRY_MIN_SPAN_MIN) {
-            return { start, results };
+        const start = new Date(oldStart - span * 60000);
+        let results;
+        try {
+            results = await fetchWindow(start);
+        } catch (error) {
+            if (best) return best;
+            throw error;
         }
+        best = { start, results };
+        const reach = windowReach(results);
+        const gapless = reach === null || reach >= oldStart;
+        if (gapless || attempt >= MAX_RETRIES || span <= RETRY_MIN_SPAN_MIN) return best;
         span = Math.max(RETRY_MIN_SPAN_MIN, Math.floor(span / 2));
     }
 }
