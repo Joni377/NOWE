@@ -1,4 +1,5 @@
 import { fetchTripInfo } from './trip-api-client.js';
+import { loaderHtml } from '../shared/loader.js';
 import {
     renderStopChain,
     startTripRefresh,
@@ -42,7 +43,7 @@ function renderTrip(trip, requestedJourneyId = '') {
 async function loadTrip(journeyId, date) {
     stopTripRefresh(state);
     state.trip = null;
-    showMessage('Lade Fahrtdetails…');
+    showMessage(loaderHtml('Lade Fahrtdetails'));
     try {
         const trip = await fetchTripInfo(journeyId, date || null);
         if (!trip?.stops?.length) {

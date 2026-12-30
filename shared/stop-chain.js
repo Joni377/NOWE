@@ -158,6 +158,29 @@ function markPastStops(chain, position) {
     });
 }
 
+// Y-Position (relativ zur Perlschnur) auf der Linie zwischen zwei Halten.
+// Aufgeklappte Panels liegen zwischen den Halten und verlängern die Strecke nur optisch:
+// der Fortschritt wird nur über die eingeklappte Linie gerechnet, Panels werden übersprungen.
+function verticalPositionBetween(chain, fromRect, toRect, progress) {
+    const chainTop = chain.getBoundingClientRect().top;
+    const fromY = fromRect.top + fromRect.height / 2 - chainTop;
+    const toY = toRect.top + toRect.height / 2 - chainTop;
+    const panels = [...chain.querySelectorAll('.formation-panel')]
+        .map((panel) => ({ top: panel.getBoundingClientRect().top - chainTop, height: panel.offsetHeight }))
+        .filter((panel) => panel.height > 0 && panel.top >= fromY && panel.top < toY)
+        .sort((a, b) => a.top - b.top);
+    const span = toY - fromY - panels.reduce((sum, panel) => sum + panel.height, 0);
+    let remaining = Math.max(0, progress) * Math.max(0, span);
+    let y = fromY;
+    for (const panel of panels) {
+        const gap = panel.top - y;
+        if (remaining <= gap) break;
+        remaining -= gap;
+        y = panel.top + panel.height;
+    }
+    return y + remaining;
+}
+
 export function updateVehicleMarker(state) {
     const chain = document.getElementById('stopChain');
     const trip = state.trip;
@@ -182,7 +205,7 @@ export function updateVehicleMarker(state) {
     const currentRect = current.querySelector('.chain-dot').getBoundingClientRect();
     const nextRect = next.querySelector('.chain-dot').getBoundingClientRect();
     const progress = position.progress || 0;
-    marker.style.top = `${currentRect.top + currentRect.height / 2 - chainRect.top + (nextRect.top - currentRect.top) * progress}px`;
+    marker.style.top = `${verticalPositionBetween(chain, currentRect, nextRect, progress)}px`;
     marker.style.left = `${currentRect.left + currentRect.width / 2 - chainRect.left}px`;
     marker.removeAttribute('hidden');
     if (!state.positionMarkerCentered) {

@@ -127,6 +127,11 @@ function loadExternalSources() {
     return refresh;
 }
 
+// Gleicher Haltename, unabhängig von Gross-/Kleinschreibung, Leerzeichen und Apostrophen.
+export function sameStopName(a, b) {
+    return Boolean(a) && Boolean(b) && nameKey(String(a).trim()) === nameKey(String(b).trim());
+}
+
 export function initDidokSources() {
     if (!initPromise) initPromise = loadExternalSources();
     return initPromise;

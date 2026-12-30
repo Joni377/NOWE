@@ -5,6 +5,7 @@ import { initHeaderHeight, blockZoom } from '../shared/header.js';
 import { windowFirst, nextWindowStart, loadEarlierWindow, scrollToAnchor } from '../shared/board-paging.js';
 import { renderBoardChain } from '../shared/chain-board.js';
 import { getLineType } from '../shared/line-type.js';
+import { loaderHtml } from '../shared/loader.js';
 import { hasFormationSupport as hasOperatorFormation, evuFromOperatorRef } from '../shared/formation-operators.js';
 
 const {
@@ -274,7 +275,7 @@ async function loadBoard(stopId = STOP_ID, date = QUERY_DATE, time = QUERY_TIME,
     }
     
     try {
-        showStatus('Lade Fahrplandaten…', 'info');
+        showStatus(loaderHtml('Lade Fahrplandaten'), 'info', true);
         const fetchWindow = (d, t) => Promise.all(idsToFetch.map(id => fetchDepartures(id, buildISO(d, t))));
         let results;
         let anchorMs = null;
@@ -644,10 +645,11 @@ function buildChain(dep) {
     return html;
 }
 
-function showStatus(msg, type) {
+function showStatus(msg, type, html = false) {
     const el = DOM.status();
     if (el) {
-        el.textContent = msg;
+        if (html) el.innerHTML = msg;
+        else el.textContent = msg;
         el.className   = `status-${type}`;
     }
 }
@@ -804,7 +806,8 @@ function checkDidokMappings(query) {
 async function resolveStopIdByName(name) {
     try {
         const results = await searchStops(name);
-        const match = results?.find(r => r.name === name) || results?.[0];
+        // Nur exakter Namenstreffer, sonst wird ein Nachbarhalt geladen
+        const match = results?.find(r => didokSources.sameStopName(r.name, name));
         return match ? String(match.ref) : null;
     } catch (err) {
         console.error(`Namensauflösung fehlgeschlagen für "${name}":`, err);

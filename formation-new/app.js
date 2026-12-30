@@ -4,8 +4,9 @@ import { renderTripHeader, renderTripMeta } from '../shared/trip-header.js';
 import { formatCountdown, isCountdownDefault, withCountdownParam, bindTimeToggle, startCountdownTicker } from '../shared/countdown.js';
 import { initHeaderHeight, blockZoom } from '../shared/header.js';
 import { showVerkehrstage } from '../shared/verkehrstage.js';
-import { initDidokSources, resolveAbbreviations } from '../script/didok-sources.js';
+import { initDidokSources, resolveAbbreviations, sameStopName } from '../script/didok-sources.js';
 import { FORMATION_EVU_NAMES, evuFromCode, codeFromEvu } from '../shared/formation-operators.js';
+import { loaderHtml } from '../shared/loader.js';
 
 let tripRefreshTimer = null;
 let markerRefreshTimer = null;
@@ -207,7 +208,7 @@ async function fetchFormation() {
         }
     }
 
-    resultDiv.innerHTML = `<div class="info-message">⏳ Lade Formation...</div>`;
+    resultDiv.innerHTML = `<div class="info-message">${loaderHtml('Lade Formation')}</div>`;
 
     const operators = evu ? [evu] : FORMATION_EVU_NAMES;
     let foundData = null;
@@ -216,7 +217,7 @@ async function fetchFormation() {
     const errors = [];
 
     for (const operator of operators) {
-        resultDiv.innerHTML = `<div class="info-message">⏳ Suche bei ${operator}...</div>`;
+        resultDiv.innerHTML = `<div class="info-message">${loaderHtml(`Suche bei ${escapeHtml(operator)}`)}</div>`;
 
         try {
             const response = await fetch(`./proxy.php?trainNumber=${encodeURIComponent(train)}&operationDate=${encodeURIComponent(date)}&evu=${encodeURIComponent(operator)}`);
@@ -370,7 +371,30 @@ async function fetchFormation() {
         stopLabel: (row) => stopLabel(row.uic, row.name),
         onToggle: toggleStop
     });
+    openCurrentOrNextStop();
     sharedStopChain.startTripRefresh(window.formationData);
+}
+
+// Beim Öffnen den aktuellen bzw. nächsten Halt aufklappen.
+// Mit Trip über die Fahrtposition, sonst über den ersten Halt mit Abfahrt/Ankunft in der Zukunft.
+function openCurrentOrNextStop() {
+    const { trip, rows } = window.formationData;
+    const expandable = rows.filter((row) => row.fIdx !== undefined && !row.noFormation);
+    if (!expandable.length) return;
+    let target = null;
+    if (trip?.stops?.length && typeof window.calculateVehiclePosition === 'function') {
+        const position = window.calculateVehiclePosition(trip.stops, new Date(), trip);
+        if (position) {
+            const tripIndex = position.nextStopIndex ?? position.stopIndex;
+            target = expandable.find((row) => row.tripIndex === tripIndex) || null;
+        }
+    }
+    if (!target) {
+        const now = Date.now();
+        const timeOf = (row) => Date.parse(row.departure?.timetabled || row.arrival?.timetabled);
+        target = expandable.find((row) => timeOf(row) >= now) || expandable.at(-1);
+    }
+    toggleStop(target.fIdx);
 }
 
 function syncFormationUrl(train, evu, date) {
@@ -709,12 +733,16 @@ async function resolveStopInput(value) {
     if (!query) return null;
     if (/^\d{7}$/.test(query)) return { ref: query, name: stopLabel(query) };
     await initDidokSources();
-    for (const candidate of [...resolveAbbreviations(query), query]) {
-        const places = await searchPlaces(candidate);
-        const exact = places.find((place) => place.name.toLowerCase() === candidate.toLowerCase());
-        if (exact || places[0]) return exact || places[0];
+    // Kürzel ohne API-Halt (z. B. TRW) dürfen nicht auf einen ähnlichen Halt fallen
+    const names = resolveAbbreviations(query);
+    for (const name of names) {
+        const places = await searchPlaces(name);
+        const exact = places.find((place) => sameStopName(place.name, name));
+        if (exact) return exact;
     }
-    return null;
+    if (names.length) return null;
+    const places = await searchPlaces(query);
+    return places.find((place) => sameStopName(place.name, query)) || places[0] || null;
 }
 
 async function searchPlaces(name) {
