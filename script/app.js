@@ -291,10 +291,78 @@ function getDepartureSortTime(departure) {
 
 // ─── Board laden ──────────────────────────────────────────────────────────────
 
+// Kürzel bzw. Alternativnamen auf den eigentlichen Gruppenschlüssel abbilden (window.groupedStationAliases)
+function resolveGroupAlias(key) {
+    const aliases = window.groupedStationAliases || {};
+    return aliases[key.trim().toUpperCase()] || key;
+}
+
+// Vorschläge für gruppierte Suchbegriffe, die zur Eingabe passen (Teiltreffer, ohne Groß-/Kleinschreibung)
+function groupSuggestionsHtml(q) {
+    const needle = q.trim().toLowerCase();
+    if (!needle || !window.groupedStations) return '';
+    const aliases = window.groupedStationAliases || {};
+    const keys = new Set(Object.keys(window.groupedStations)
+        .filter(key => key.toLowerCase().includes(needle)));
+    Object.entries(aliases)
+        .filter(([alias]) => alias.toLowerCase().includes(needle))
+        .forEach(([, key]) => { if (window.groupedStations[key]) keys.add(key); });
+    return [...keys]
+        .map(key => `
+            <li data-id="${key}" data-name="${key}" class="group-match">
+                <span class="dd-name">${key}</span>
+                <span class="dd-code-center">(Gruppe)</span>
+                <span class="dd-id">${window.groupedStations[key].length} Stationen</span>
+            </li>`)
+        .join('');
+}
+
+// ─── Gruppierte Suchbegriffe (groupedStations) ───────────────────────────────
+// Ein Eintrag wie 'Vignogn': ['ch:1:sloid:…', 'ch:1:sloid:…'] ergibt die Vereinigung
+// der Stationen, die für jedes Mitglied in combinedStations/includedStations definiert sind.
+// Mitglieder können IDs oder Stationsnamen sein. Ohne Eintrag wird null zurückgegeben.
+async function resolveGroupedStation(key) {
+    key = resolveGroupAlias(key);
+    const members = window.groupedStations?.[key];
+    if (!members) return null;
+
+    const ids = new Set();
+    for (const member of members) {
+        let memberIds;
+        if (window.combinedStations?.[member]) {
+            memberIds = window.combinedStations[member];
+        } else if (window.includedStations?.[member]) {
+            memberIds = window.includedStations[member];
+        } else if (/^ch:1:sloid:\d+$/.test(member)) {
+            memberIds = [member];
+        } else if (/^[A-Z0-9]{2,6}$/.test(member) && (await initDidokSources(), resolveAbbreviations(member)).length > 0) {
+            // DiDok-Kürzel (z. B. "VIG"): alle zugehörigen Stationsnamen auflösen
+            memberIds = [];
+            for (const name of resolveAbbreviations(member)) {
+                const id = STATION_NAME_TO_ID[name] || await mapStationNameToId(name);
+                if (id) memberIds.push(id);
+            }
+        } else {
+            const id = STATION_NAME_TO_ID[member] || await mapStationNameToId(member);
+            memberIds = id ? [id] : [];
+        }
+        memberIds.forEach(id => ids.add(id));
+    }
+    return ids.size > 0 ? [...ids] : null;
+}
+
 async function loadBoard(stopId = STOP_ID, date = QUERY_DATE, time = QUERY_TIME, opts = {}) {
     if (!stopId) return;
     let idsToFetch = [stopId];
-    
+
+    // 0. Gruppierte Suchbegriffe (window.groupedStations, z. B. "Vignogn"): Stationen werden
+    //    über die Definitionen ihrer Mitglieder in combined/included aufgelöst
+    const groupedIds = await resolveGroupedStation(stopId);
+    if (groupedIds) {
+        console.log(`✓ Gefunden in groupedStations: ${stopId}`, groupedIds);
+        idsToFetch = groupedIds;
+    }
+
     // 1. Versuche, nach ID zu suchen (EINSEITIG: nur wenn stopId ein Key ist)
     if (COMBINED_STATIONS[stopId]) {
         console.log(`✓ Gefunden in COMBINED_STATIONS: ${stopId}`);
@@ -939,6 +1007,8 @@ function initStopSearch() {
         searchDebounce = setTimeout(async () => {
             try {
                 await initDidokSources();
+                // 0. Gruppierte Suchbegriffe (groupedStations) stehen immer ganz oben
+                const groupHtml = groupSuggestionsHtml(q);
                 // 1. Zuerst in didokmapping prüfen (Exakter Match für Kürzel/Nummer)
                 const didokResults = checkDidokMappings(q);
 
@@ -946,7 +1016,7 @@ function initStopSearch() {
                     console.log(`✓ didokmapping Match: "${q}" → ${didokResults.length} Treffer`, didokResults.map(r => r.name));
                     // Bei direktem Match ist die Eingabe oft das Kürzel selbst
                     // Der erste Treffer behält das Kürzel als ID, weitere werden beim Klick über den Namen aufgelöst
-                    dropdown.innerHTML = didokResults.map((didokResult, index) => {
+                    dropdown.innerHTML = groupHtml + didokResults.map((didokResult, index) => {
                         const displayCode = q.toUpperCase() !== didokResult.id.toUpperCase() ? q.toUpperCase() : '';
                         return `
                         <li data-id="${didokResult.id}" data-name="${didokResult.name}"${index > 0 ? ' data-resolve-name="1"' : ''} class="didok-match">
@@ -965,13 +1035,13 @@ function initStopSearch() {
                 const results = await searchStops(q);
 
                 if (!results || results.length === 0) {
-                    dropdown.innerHTML = '<li class="no-res">Keine Treffer</li>';
+                    dropdown.innerHTML = groupHtml || '<li class="no-res">Keine Treffer</li>';
                     dropdown.classList.remove('hidden');
                     return;
                 }
 
                 // Generiere Dropdown-Liste und suche für jeden API-Treffer das Kürzel
-                dropdown.innerHTML = results.map(r => {
+                dropdown.innerHTML = groupHtml + results.map(r => {
                     let shortcut = '';
                     
                     shortcut = findAbbreviationByName(r.name) || '';
