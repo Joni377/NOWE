@@ -1,0 +1,190 @@
+:root {
+    --sbb-red: #eb0000;
+    --sbb-blue: #2d327d;
+    --sbb-orange: #E84E10;
+    --sob-green: #7BA55B;
+    --sob-blue: #1A527F;
+    --board-bg: #0a1a4a;
+    --board-row: #0d2060;
+    --board-alt: #0a1a4a;
+    --board-head: #0d2060;
+    --text-main: #ffffff;
+    --text-via: #a0b8d8;
+    --text-dim: #6080a0;
+    --night-gold: #d4af37;
+    --border: rgba(200,200,200,0.09);
+    --header-bg: #061030;
+    --live-red: #ff3b30;
+    --plat-change: #fcbb00;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html {
+    scrollbar-gutter: stable;
+    background: var(--header-bg);
+}
+
+html {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: none;
+    touch-action: pan-x pan-y;
+}
+
+body {
+    overflow: visible;
+    touch-action: pan-x pan-y;
+}
+
+body {
+    font-family: "SBB Web", "Helvetica Neue", Arial, sans-serif;
+    background: var(--board-bg);
+    color: var(--text-main);
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: block;
+    height: auto;
+    padding-top: var(--header-h, calc(52px + env(safe-area-inset-top)));
+}
+
+#app-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));
+    background: var(--header-bg);
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    z-index: 20;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#header-left, #header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#header-left { flex-shrink: 0; }
+
+#btn-home {
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: white;
+    padding: 5px 10px;
+    border-radius: 2px;
+    cursor: pointer;
+    font-size: 1.1em;
+    line-height: 1;
+}
+
+#app-title {
+    color: white;
+    font-size: 1.05em;
+    font-weight: 700;
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
+#header-center { flex: 1; text-align: center; }
+#live-clock { font-family: monospace; font-size: 13px; font-weight: bold; letter-spacing: 1px; color: var(--text-main); }
+
+#input-section, #main-content {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+}
+
+#input-section {
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--border);
+}
+
+#input-section input, #input-section select, #input-section button,
+input, select, button { font-size: 16px; }
+
+#main-content {
+    flex: 1;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    background: var(--board-bg);
+}
+
+.error-message {
+    background: rgba(239, 68, 68, .1);
+    border: 1px solid rgba(239, 68, 68, .3);
+    border-left: 4px solid var(--sbb-red);
+    padding: 12px;
+    border-radius: 2px;
+    color: #fca5a5;
+    font-size: .9em;
+    margin: 14px;
+}
+
+.info-message {
+    background: rgba(160, 184, 216, .1);
+    border: 1px solid rgba(160, 184, 216, .3);
+    border-left: 4px solid var(--text-via);
+    padding: 12px;
+    border-radius: 2px;
+    color: var(--text-via);
+    font-size: .9em;
+    margin: 14px;
+}
+
+.trip-only-status {
+    padding: 10px 14px;
+    background: var(--board-head);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-via);
+    font-weight: 600;
+}
+
+.trip-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--board-head);
+    color: var(--text-main);
+    border-bottom: 1px solid var(--border);
+}
+.trip-header .line-container { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 50px; flex-shrink: 0; }
+.trip-header .line-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-weight: 500;
+    font-size: .88em;
+    letter-spacing: .01em;
+    background: #445;
+    color: white;
+    min-width: 44px;
+    text-align: center;
+    border: 1px solid #000;
+}
+.trip-header__dest { flex: 1; font-weight: 600; font-size: .95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
+.trip-header__num { font-size: .78em; color: var(--text-dim); font-family: monospace; text-align: center; letter-spacing: .04em; text-decoration: none; }
+
+@media (max-width: 480px) {
+    .trip-header .line-badge { font-size: .8em; padding: 2px 6px; }
+}
+
+/* Trip-ID, Betreiber und Attribute unter der Perlschnur (Trip und Formation) */
+.chain-meta-footer {
+    padding: 8px 16px 12px;
+    font-size: 0.72em;
+    color: var(--text-dim);
+    font-family: monospace;
+    letter-spacing: 0.02em;
+    border-top: 1px solid rgba(255,255,255,0.07);
+    margin-top: 4px;
+    word-break: break-all;
+    line-height: 1.6;
+}
+.meta-journeyref { color: rgba(255,255,255,0.45); cursor: pointer; }
+.meta-sep        { color: rgba(255,255,255,0.2); margin: 0 4px; }
+.meta-operator   { color: var(--text-via); }

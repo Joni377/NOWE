@@ -1,4 +1,4 @@
-window.didokMapping = {
+const didokMapping = {
     'AA': 'Aarau',
     'AA1': 'Aarau Aussenstelle 1',
     'AAAS': 'Aarau/Suhr (Abzw)',
@@ -5692,12 +5692,14 @@ window.didokMapping = {
 	'STL': 'Saint-Louis (Haut-Rhin)',
 	'VIG': ['Vignogn, vitg', 'Vignogn, baselgia'],
 	'SUDO': 'Sumiswald, Dorfgasse',
-	'GURKE': ['Kilchberg ZH, Schwelle'],
-	'FWF': ['Otelfingen'],
-	'LOSL': ['Lörrach-Stetten'],
-	'BIER': ['Bern, Bierhübeli'],
-	'EIPL': ['Bern, Eigerplatz'],
-	'HELP': ['Hellbühl, Post'],
-	'RURO': ['Ruswil, Rottalcenter'],
+	'GURKE': 'Kilchberg ZH, Schwelle',
+	'FWF': 'Otelfingen',
+	'LOSL': 'Lörrach-Stetten',
+	'BIER': ['Bière', 'Bern, Bierhübeli'],
+	'EIPL': 'Bern, Eigerplatz',
+	'HELP': 'Hellbühl, Post',
+	'RURO': 'Ruswil, Rottalcenter',
 
 };
+
+export default didokMapping;

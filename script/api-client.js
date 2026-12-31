@@ -1,3 +1,7 @@
+import { initDidokSources, resolveAbbreviation } from './didok-sources.js';
+import { resolveOperatorName } from '../shared/operators.js';
+import { categoryFromMode } from '../shared/service-category.js';
+
 const API_CONFIG = {
     PROXY_URL: './proxy.php',
     REQUESTOR_REF: 'NOWE26',
@@ -56,11 +60,12 @@ function createOJPRequest(stopId, queryTime = null) {
 
 export async function fetchDepartures(stopId, queryTime = null) {
     try {
+        await initDidokSources();
         let actualStopId = stopId;
         
         // ✅ Legacy-Fallback: Falls stopId eine alte DiDok-ID ist, resolve zu SLOID
-        if (window.didokMapping && window.didokMapping[stopId]) {
-            const stationName = window.didokMapping[stopId];
+        const stationName = resolveAbbreviation(stopId);
+        if (stationName) {
             console.log(`🔄 DIDOK-Fallback: "${stopId}" → "${stationName}"`);
             
             const results = await searchStops(stationName);
@@ -202,6 +207,84 @@ export async function searchStops(queryString) {
         console.error('❌ Location search error:', error);
         return [];
     }
+}
+
+function createNearbyLocationRequest(latitude, longitude, radius) {
+        const now = new Date().toISOString();
+        const msgId = 'LIR-' + Math.random().toString(36).substr(2, 9);
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<OJP xmlns="http://www.vdv.de/ojp" xmlns:siri="http://www.siri.org.uk/siri" version="2.0">
+    <OJPRequest>
+        <siri:ServiceRequest>
+            <siri:RequestTimestamp>${now}</siri:RequestTimestamp>
+            <siri:RequestorRef>${API_CONFIG.REQUESTOR_REF}</siri:RequestorRef>
+            <OJPLocationInformationRequest>
+                <siri:RequestTimestamp>${now}</siri:RequestTimestamp>
+                <siri:MessageIdentifier>${msgId}</siri:MessageIdentifier>
+                <InitialInput>
+                    <GeoRestriction>
+                        <Circle>
+                            <Center>
+                                <siri:Longitude>${Number(longitude).toFixed(6)}</siri:Longitude>
+                                <siri:Latitude>${Number(latitude).toFixed(6)}</siri:Latitude>
+                            </Center>
+                            <Radius>${radius}</Radius>
+                        </Circle>
+                    </GeoRestriction>
+                </InitialInput>
+                <Restrictions>
+                    <Type>stop</Type>
+                    <NumberOfResults>10</NumberOfResults>
+                </Restrictions>
+            </OJPLocationInformationRequest>
+        </siri:ServiceRequest>
+    </OJPRequest>
+</OJP>`;
+}
+
+export async function searchStopsNearLocation(latitude, longitude, radius = 1000) {
+        const response = await fetch(API_CONFIG.PROXY_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/xml' },
+                body: createNearbyLocationRequest(latitude, longitude, radius)
+        });
+
+        const xmlData = await response.text();
+        if (!response.ok) {
+                throw new Error(`OJP-Fehler (${response.status})`);
+        }
+
+        return parseNearbyLocationResponse(xmlData);
+}
+
+function parseNearbyLocationResponse(xmlString) {
+        const xmlDoc = new DOMParser().parseFromString(xmlString, 'text/xml');
+        if (xmlDoc.getElementsByTagName('parsererror').length > 0) {
+                throw new Error('OJP-Antwort konnte nicht gelesen werden');
+        }
+
+        const firstElementByLocalName = (parent, localName) => Array.from(parent.getElementsByTagName('*'))
+            .find(element => element.localName === localName);
+
+        return Array.from(xmlDoc.getElementsByTagName('PlaceResult')).map(result => {
+                const place = result.getElementsByTagName('Place')[0];
+                const stopPlace = place?.getElementsByTagName('StopPlace')[0];
+                if (!stopPlace) return null;
+
+                const ref = stopPlace.getElementsByTagName('StopPlaceRef')[0]?.textContent?.trim() ?? '';
+                const name = stopPlace.getElementsByTagName('StopPlaceName')[0]
+                        ?.getElementsByTagName('Text')[0]?.textContent?.trim()
+                        || place.getElementsByTagName('Name')[0]?.getElementsByTagName('Text')[0]?.textContent?.trim()
+                        || '';
+                const position = firstElementByLocalName(stopPlace, 'GeoPosition')
+                    || firstElementByLocalName(place, 'GeoPosition');
+                const latitude = Number(position && firstElementByLocalName(position, 'Latitude')?.textContent);
+                const longitude = Number(position && firstElementByLocalName(position, 'Longitude')?.textContent);
+
+                return ref && name && Number.isFinite(latitude) && Number.isFinite(longitude)
+                        ? { ref, name, latitude, longitude }
+                        : null;
+        }).filter(Boolean);
 }
 
 function parseLocationResponse(xmlString) {
@@ -439,6 +522,7 @@ function parseOJPResponse(xmlString) {
             const noBoardingAtStop = call.getElementsByTagName('NoBoardingAtStop')[0]?.textContent === 'true';
             const noAlightingAtStop = call.getElementsByTagName('NoAlightingAtStop')[0]?.textContent === 'true';
             const isRequestStop = call.getElementsByTagName('RequestStop')[0]?.textContent === 'true';
+            const unplannedStop = call.getElementsByTagName('UnplannedStop')[0]?.textContent === 'true';
             
             previous.push({
                 name,
@@ -457,6 +541,7 @@ function parseOJPResponse(xmlString) {
                 estimatedPlatform:    q.estimated,
                 platformChanged:      q.isChanged,
                 cancelled:            isCancelled,
+                unplannedStop,
                 noBoardingAtStop,
                 noAlightingAtStop,
                 requestStop:          isRequestStop,
@@ -471,6 +556,7 @@ function parseOJPResponse(xmlString) {
             const dep = getTimeInfo(thisCallNode, 'ServiceDeparture');
             const isCancelled = thisCallNode.getElementsByTagName('NotServicedStop')[0]?.textContent === 'true';
             const isRequestStop = thisCallNode.getElementsByTagName('RequestStop')[0]?.textContent === 'true';
+            const unplannedStop = thisCallNode.getElementsByTagName('UnplannedStop')[0]?.textContent === 'true';
             return {
                 name:                 getStopName(thisCallNode) ?? currentName,
                 arrivalTime:          arr.timetabled,
@@ -488,6 +574,7 @@ function parseOJPResponse(xmlString) {
                 estimatedPlatform:    q.estimated,
                 platformChanged:      q.isChanged,
                 cancelled:            isCancelled,
+                unplannedStop,
                 requestStop:          isRequestStop,
                 stopRef:              null
             };
@@ -506,6 +593,7 @@ function parseOJPResponse(xmlString) {
             const noBoardingAtStop = call.getElementsByTagName('NoBoardingAtStop')[0]?.textContent === 'true';
             const noAlightingAtStop = call.getElementsByTagName('NoAlightingAtStop')[0]?.textContent === 'true';
             const isRequestStop = call.getElementsByTagName('RequestStop')[0]?.textContent === 'true';
+            const unplannedStop = call.getElementsByTagName('UnplannedStop')[0]?.textContent === 'true';
             
             onward.push({
                 name,
@@ -524,6 +612,7 @@ function parseOJPResponse(xmlString) {
                 estimatedPlatform:    q.estimated,
                 platformChanged:      q.isChanged,
                 cancelled:            isCancelled,
+                unplannedStop,
                 noBoardingAtStop,
                 noAlightingAtStop,
                 requestStop:          isRequestStop,
@@ -539,6 +628,24 @@ function parseOJPResponse(xmlString) {
         if (!el) return null;
         const textNode = el.getElementsByTagName('Text')[0];
         return textNode ? textNode.textContent.trim() : el.textContent.trim();
+    }
+
+    // ─── Service-Attribute extrahieren ──────────────────────────────────────────
+    function getServiceAttributes(service) {
+        const attributes = [];
+        const attrElems = service.getElementsByTagName('Attribute');
+        for (const attr of attrElems) {
+            const userTextEl = attr.getElementsByTagName('UserText')[0];
+            const textEl = userTextEl?.getElementsByTagName('Text')[0];
+            const codeEl = attr.getElementsByTagName('Code')[0];
+            
+            if (textEl) {
+                const text = textEl.textContent.trim();
+                const code = codeEl?.textContent?.trim() ?? '';
+                attributes.push({ text, code });
+            }
+        }
+        return attributes;
     }
 
     // --- Hauptverarbeitung ---
@@ -623,7 +730,7 @@ function parseOJPResponse(xmlString) {
         const operatorRef = service.getElementsByTagName('OperatorRef')[0]?.textContent?.trim()
             ?? service.getElementsByTagName('siri:OperatorRef')[0]?.textContent?.trim()
             ?? '';
-        const operatorName = getText(service, 'OperatorName') ?? operatorRef;
+        const operatorName = resolveOperatorName(operatorRef, getText(service, 'OperatorName'));
 
         // ─── OperatingDays Parsing ──────────────────────────────────────────────
         const operatingDaysEl = event?.getElementsByTagName('OperatingDays')[0];
@@ -643,9 +750,12 @@ function parseOJPResponse(xmlString) {
             }
         }
 
+        // ─── Service-Attribute extrahieren ──────────────────────────────────────
+        const serviceAttributes = getServiceAttributes(service);
+
         departures.push({
 			stopName,
-            cat: getText(service, 'ShortName') ?? '??',
+            cat: getText(service, 'ShortName') ?? categoryFromMode(service) ?? '??',
             line: getText(service, 'PublishedServiceName') ?? '??',
             journeyNumber,
             unplanned,
@@ -665,9 +775,15 @@ function parseOJPResponse(xmlString) {
             journeyRef,
             operatorRef,
             operatorName,
-            operatingDays
+            operatingDays,
+            serviceAttributes
         });
     }
 
 	return deduplicateDepartures(departures);
 }
+
+export default {
+    fetchDepartures,
+    searchStops
+};
