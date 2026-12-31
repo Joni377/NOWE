@@ -1,0 +1,59 @@
+#input-section {
+    padding: 12px max(14px, env(safe-area-inset-left)) 12px max(14px, env(safe-area-inset-right));
+    background: var(--board-head);
+    border-bottom: 1px solid var(--border);
+}
+
+#main-content {
+    flex: none;
+    overflow: visible;
+}
+
+.trip-input-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+#trip-input, #trip-date {
+    min-width: 0;
+    padding: 8px 12px;
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 3px;
+    color: var(--text-main);
+    background: rgba(255,255,255,.05);
+}
+
+#trip-input {
+    flex: 1;
+    font-family: monospace;
+}
+
+.trip-date-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-top: 10px;
+}
+
+.trip-date-row label {
+    color: var(--text-via);
+    font-weight: 700;
+}
+
+#trip-date { flex: 1; }
+
+#btn-trip-fetch {
+    padding: 8px 20px;
+    background: var(--sbb-red);
+    color: #fff;
+    border: 0;
+    border-radius: 3px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+@media (max-width: 520px) {
+    .trip-input-row { flex-wrap: wrap; }
+    #trip-input { flex-basis: calc(100% - 58px); }
+}

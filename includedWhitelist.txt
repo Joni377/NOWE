@@ -1,10 +1,7 @@
 Bahnhof
-stazione
-gare
-gare nord
-gare sud
-gare est
-gare ouest
+Hauptbahnhof
+Hauptbahnhof Süd
+Hauptstrasse/Bhf
 Bahnhof/Post
 Post/Bahnhof
 Bahnhof/Campus
@@ -14,15 +11,39 @@ Bahnhof Süd
 Bahnhof Nord
 Bahnhof Ost
 Bahnhof West
-Postautostation
-staziun
-Hauptstr./Bhf.
 Bahnhofplatz
 Bahnhofsplatz
+Bhf.
 Bhf
+Bhf. Ost
+Bhf. Süd
+Bhf. Nord
+Bhf. West
+Bhf Ost
+Bhf Süd
+Bhf Nord
+Bhf West
+Hauptstr./Bhf.
+Postautostation
+Abzw. Bahnhof
+(See)
+(Schiff)
+(Schiff/bateau)
+gare
+gare nord
+gare sud
+gare est
+gare ouest
 place de la gare
 pl. gare
+bif. gare
+(lac)
+(bateau)
+stazione
 Piazza Stazione
 Stazione nord
 stazione sud
 stazione est
+(lago)
+staziun
+staziun/posta
