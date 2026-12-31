@@ -242,7 +242,9 @@
 
             setTimeout(() => {
                 const filter = filterInput.value.trim().toLowerCase();
-                const whitelistLines = whitelistInput.value.split('\n').map(w => w.trim().toLowerCase()).filter(w => w);
+                const whitelistLines = whitelistInput.value.split('\n')
+                    .map(w => w.trim().toLowerCase().replace(/^\((.*)\)$/, '$1').trim())
+                    .filter(w => w);
 
                 const cityGroups = {};
 

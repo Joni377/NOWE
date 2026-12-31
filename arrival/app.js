@@ -5,6 +5,7 @@ import { initHeaderHeight, blockZoom } from '../shared/header.js';
 import { windowFirst, nextWindowStart, loadEarlierWindow, scrollToAnchor } from '../shared/board-paging.js';
 import { renderBoardChain } from '../shared/chain-board.js';
 import { getLineType } from '../shared/line-type.js';
+import { loaderHtml } from '../shared/loader.js';
 import { hasFormationSupport as hasOperatorFormation, evuFromOperatorRef } from '../shared/formation-operators.js';
 
 const {
@@ -131,6 +132,7 @@ let QUERY_TIME   = urlParams.get('time')   ?? '';
 let ACTIVE_CAT   = new Set(['all']); 
 let ALL_DEPS     = [];
 let WINDOW_RESULTS = []; // Ergebnisse pro Station, Grundlage für Früher/Später
+let WINDOW_START   = null; // Startzeit (ms) der letzten Abfrage
 let pagingBusy   = false;
 let searchDebounce = null;
 let VIA_VISIBLE  = localStorage.getItem('via_visible') !== 'false';
@@ -274,26 +276,34 @@ async function loadBoard(stopId = STOP_ID, date = QUERY_DATE, time = QUERY_TIME,
     }
     
     try {
-        showStatus('Lade Fahrplandaten…', 'info');
+        showStatus(loaderHtml('Lade Fahrplandaten'), 'info', true);
+        const loadedAt = Date.now();
         const fetchWindow = (d, t) => Promise.all(idsToFetch.map(id => fetchDepartures(id, buildISO(d, t))));
         let results;
+        let windowStart;
         let anchorMs = null;
         if (opts.earlierThan) {
             // Früher: Fenster direkt vor dem bisherigen laden, ohne Lücke
             anchorMs = windowFirst(opts.earlierThan);
             const earlier = await loadEarlierWindow({
                 oldResults: opts.earlierThan,
+                oldStart: opts.earlierStart,
                 fetchWindow: start => {
                     const f = formatZurichDateTime(start);
                     return fetchWindow(f.date, f.time);
                 }
             });
             results = earlier.results;
+            windowStart = earlier.start.getTime();
             applyQueryDateTime(earlier.start);
         } else {
             results = await fetchWindow(date, time);
+            windowStart = (date || time)
+                ? (parseCountdownTime(buildISO(date, time))?.getTime() ?? loadedAt)
+                : loadedAt;
         }
         WINDOW_RESULTS = results;
+        WINDOW_START = windowStart;
         ALL_DEPS = results.flat();
         
         ALL_DEPS.sort((a, b) => getDepartureSortTime(a) - getDepartureSortTime(b));
@@ -644,10 +654,11 @@ function buildChain(dep) {
     return html;
 }
 
-function showStatus(msg, type) {
+function showStatus(msg, type, html = false) {
     const el = DOM.status();
     if (el) {
-        el.textContent = msg;
+        if (html) el.innerHTML = msg;
+        else el.textContent = msg;
         el.className   = `status-${type}`;
     }
 }
@@ -804,7 +815,8 @@ function checkDidokMappings(query) {
 async function resolveStopIdByName(name) {
     try {
         const results = await searchStops(name);
-        const match = results?.find(r => r.name === name) || results?.[0];
+        // Nur exakter Namenstreffer, sonst wird ein Nachbarhalt geladen
+        const match = results?.find(r => didokSources.sameStopName(r.name, name));
         return match ? String(match.ref) : null;
     } catch (err) {
         console.error(`Namensauflösung fehlgeschlagen für "${name}":`, err);
@@ -1077,9 +1089,9 @@ async function navigateByVisibleDepartures(direction) {
         const next = direction > 0 ? nextWindowStart(WINDOW_RESULTS) : null;
         if (direction > 0 && next) {
             await setQueryDateTime(next);
-        } else if (direction < 0 && windowFirst(WINDOW_RESULTS) !== null) {
+        } else if (direction < 0 && WINDOW_START !== null && windowFirst(WINDOW_RESULTS) !== null) {
             stopAutoRefresh();
-            await loadBoard(STOP_ID, QUERY_DATE, QUERY_TIME, { earlierThan: WINDOW_RESULTS });
+            await loadBoard(STOP_ID, QUERY_DATE, QUERY_TIME, { earlierThan: WINDOW_RESULTS, earlierStart: WINDOW_START });
         } else {
             offsetTime(direction * 20); // leeres Fenster: feste 20 Minuten
         }
