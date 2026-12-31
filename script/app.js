@@ -1,0 +1,1547 @@
+import { fetchDepartures, searchStops, searchStopsNearLocation } from './api-client.js';
+import { initDidokSources, resolveAbbreviation, resolveAbbreviations, findAbbreviationByName, findAbbreviationsByName } from './didok-sources.js';
+import { formatCountdown, parseCountdownTime, formatZurichDateTime, isCountdownDefault, withCountdownParam, bindTimeToggle, startCountdownTicker } from '../shared/countdown.js';
+import { initHeaderHeight, blockZoom } from '../shared/header.js';
+import { windowFirst, nextWindowStart, loadEarlierWindow, scrollToAnchor } from '../shared/board-paging.js';
+import { renderBoardChain } from '../shared/chain-board.js';
+import { getLineType } from '../shared/line-type.js';
+import { hasFormationSupport as hasOperatorFormation, evuFromOperatorRef } from '../shared/formation-operators.js';
+
+// ─── Produktkategorie-Mapping ────────────────────────────────────────────────
+const CAT = {
+    fernverkehr: ['IC','EC','TGV','RJ','RJX','IR','ICE','NJ','EN'],
+    regional:    ['RE','IRE', 'TER','RB'],
+    sbahn:       ['S','R','SN'],
+    tram:        ['T','TRAM'],
+    bus:         ['B','RUB','EBX','NFB','NFT','BN'],
+    spezial:     ['EXT','PE','EV','BUS','UUU','BP'],
+    schiff:      ['BAT','FAE'],
+    bergbahn:    ['FUN','ASC','PB','CC'],
+};
+function getCategory(departure) {
+    // Nutze zuerst das 'cat'-Feld (der ShortName von der API)
+    const code = (departure.cat || '').toUpperCase();
+    for (const [cat, codes] of Object.entries(CAT)) {
+        if (codes.includes(code)) return cat;
+    }
+    // Fallback auf 'line', falls cat nicht hilfreich ist
+    const lineCode = (departure.line || '').replace(/\s*\d+.*$/, '').trim().toUpperCase();
+    for (const [cat, codes] of Object.entries(CAT)) {
+        if (codes.includes(lineCode)) return cat;
+    }
+    return 'sonstige';
+}
+
+// ─── Formation-fähige Betreiber ──────────────────────────────────────────────
+// Der Formation-Link (Zugnummer klickbar) wird nur angezeigt, wenn der Betreiber
+// (operatorRef) Formationsdaten liefert. Die Liste steht zentral in
+// shared/formation-operators.js und gilt für alle Module.
+function hasFormationSupport(dep) {
+    return hasOperatorFormation(dep.operatorRef);
+}
+
+function getEvuFromOperatorRef(operatorRef) {
+    return evuFromOperatorRef(operatorRef);
+}
+
+// ─── Favoriten ───────────────────────────────────────────────────────────────
+// Initiales Laden aus dem Speicher oder Standardwerte
+function loadFavorites() {
+    const saved = localStorage.getItem('ojp_favs');
+    return saved ? JSON.parse(saved) : [
+        { name: 'Zürich HB', id: 'ch:1:sloid:3000' },
+        { name: 'Bern', id: 'ch:1:sloid:7000' },
+        { name: 'Olten', id: 'ch:1:sloid:218' },
+        { name: 'Biel/Bienne', id: 'ch:1:sloid:4300' },
+        { name: 'Basel SBB', id: 'ch:1:sloid:10' },
+        { name: 'Luzern', id: 'ch:1:sloid:5000' },
+        { name: 'Spiez', id: 'ch:1:sloid:7483' },
+        { name: 'Langenthal', id: 'ch:1:sloid:8100' },
+        { name: 'Bellinzona', id: 'ch:1:sloid:5213' },
+
+    ];
+}
+
+let FAVORITES = loadFavorites();
+
+function saveToStorage() {
+    localStorage.setItem('ojp_favs', JSON.stringify(FAVORITES));
+}
+
+function addCurrentToFavs() {
+    const name = DOM.stopInput().value;
+    if (!STOP_ID || !name) return;
+
+    if (!FAVORITES.find(f => f.id === STOP_ID)) {
+        FAVORITES.push({ name: name, id: STOP_ID });
+        saveToStorage();
+        renderFavBar();
+        showStatus('Favorit hinzugefügt', 'success');
+    }
+}
+
+// ─── Favoriten-Highlight aktualisieren ────────────────────────────────────
+function updateFavHighlight() {
+    const bar = DOM.favBar();
+    if (!bar) return;
+    
+    bar.querySelectorAll('.fav-btn').forEach(btn => {
+        const isActive = STOP_ID === btn.dataset.id;
+        btn.classList.toggle('active', isActive);
+        btn.dataset.confirm = "false"; // Reset Lösch-Modus
+        btn.innerText = FAVORITES.find(f => f.id === btn.dataset.id)?.name || '';
+    });
+}
+
+// ─── Es beginnt mit COMBINED_STATIONS... -────────────────────────────────────
+
+const COMBINED_STATIONS = {
+    // Beispiel: Bahnhof X mit IDs für verschiedene Bereiche (SLOID-Format)
+    'ch:1:sloid:8508100': ['ch:1:sloid:8508100', 'ch:1:sloid:8576937'],
+	// Du kannst hier beliebig viele Gruppen hinzufügen
+};
+
+// Hilfsfunktion, um die Gruppe zu finden
+function getStationGroup(idOrName) {
+    // Suche zuerst als exakter Key im COMBINED_STATIONS
+    if (COMBINED_STATIONS[idOrName]) {
+        return COMBINED_STATIONS[idOrName];
+    }
+    // Fallback: Nur die ID/Name selbst zurückgeben
+    return [idOrName];
+}
+
+
+
+// Hilfsfunktion, um die Gruppe basierend auf dem Namen zu finden
+function getStationGroupByName(stationName) {
+    // Zuerst im COMBINED_STATIONS nach dem Namen als Key suchen
+    if (COMBINED_STATIONS[stationName]) {
+        return COMBINED_STATIONS[stationName];
+    }
+    
+    // Dann in window.combinedStations suchen (externe Daten)
+    if (!window.combinedStations) return null;
+    
+    if (window.combinedStations[stationName]) {
+        return window.combinedStations[stationName];
+    }
+    
+    return null;
+}
+
+
+
+
+// ─── DOM-Refs ────────────────────────────────────────────────────────────────
+const DOM = {
+    board:          () => document.getElementById('departure-board'),
+    status:         () => document.getElementById('status-message'),
+    stopInput:      () => document.getElementById('stop-input'),
+    dateInput:      () => document.getElementById('date-input'),
+    timeInput:      () => document.getElementById('time-input'),
+    refreshBtn:     () => document.getElementById('btn-refresh'),
+    dtClearBtn:     () => document.getElementById('btn-datetime-clear'),
+    homeBtn:        () => document.getElementById('btn-home'),
+    favBar:         () => document.getElementById('fav-bar'),
+    filterBar:      () => document.getElementById('filter-bar'),
+    stopDropdown:   () => document.getElementById('stop-dropdown'),
+    nearbyBtn:      () => document.getElementById('btn-nearby'),
+};
+
+// ─── Zustand ─────────────────────────────────────────────────────────────────
+const urlParams  = new URLSearchParams(window.location.search);
+let STOP_ID      = urlParams.get('stop')   ?? '';
+let QUERY_DATE   = urlParams.get('date')   ?? '';
+let QUERY_TIME   = urlParams.get('time')   ?? '';
+let ACTIVE_CAT = new Set(['all']); 
+let ALL_DEPS     = [];
+let WINDOW_RESULTS = []; // Ergebnisse pro Station, Grundlage für Früher/Später
+let WINDOW_START   = null; // Startzeit (ms) der letzten Abfrage
+let pagingBusy   = false;
+let searchDebounce = null;
+let VIA_VISIBLE  = localStorage.getItem('via_visible') !== 'false'; // Standardmäßig sichtbar
+
+const REFRESH_MS = 120_000;
+let   refreshTimer = null;
+
+// ─── Hilfsfunktionen Zeit/Datum ───────────────────────────────────────────────
+
+function todayISO() {
+    const d = new Date();
+    const offset = d.getTimezoneOffset() * 60000;
+    const localISOTime = (new Date(d - offset)).toISOString().slice(0, 10);
+    return localISOTime;
+}
+
+function buildISO(dateStr, timeStr) {
+    if (!dateStr && !timeStr) {
+        return new Date().toISOString();
+    }
+    const date = dateStr || todayISO();
+    const time = timeStr || '00:00';
+    return `${date}T${time}:00`;
+}
+
+function isoToDate(iso) {
+    return iso ? iso.slice(0, 10) : '';
+}
+
+function isoToTime(iso) {
+    if (!iso) return '';
+    const match = iso.match(/T(\d{2}):(\d{2})/);
+    return match ? `${match[1]}:${match[2]}` : '';
+}
+
+function compareISO(a, b) {
+    if (!a && !b) return 0;
+    if (!a) return -1;
+    if (!b) return 1;
+    if (a < b) return -1;
+    if (a > b) return 1;
+    return 0;
+}
+
+// ─── URL & State setzen ───────────────────────────────────────────────────────
+
+function updateUrlParams() {
+    const url = new URL(window.location);
+    if (STOP_ID)     url.searchParams.set('stop', STOP_ID);
+    else             url.searchParams.delete('stop');
+    if (QUERY_DATE)  url.searchParams.set('date', QUERY_DATE);
+    else             url.searchParams.delete('date');
+    if (QUERY_TIME)  url.searchParams.set('time', QUERY_TIME);
+    else             url.searchParams.delete('time');
+    window.history.pushState({}, '', url);
+}
+
+function syncInputsFromState() {
+    const si = DOM.stopInput();
+    if (si) si.value = STOP_ID;
+    const di = DOM.dateInput();
+    if (di) di.value = QUERY_DATE;
+    const ti = DOM.timeInput();
+    if (ti) ti.value = QUERY_TIME;
+}
+
+// ─── Station Name → ID Mapping (lazy loading) ────────────────────────────
+const STATION_NAME_TO_ID = {};
+const MAPPING_CACHE = {}; // Verhindert doppeltes Abfragen
+
+// Nur mappen, wenn wir eine spezifische Station brauchen
+async function mapStationNameToId(stationName) {
+    // Wenn schon gecacht, gib es zurück
+    if (STATION_NAME_TO_ID[stationName]) {
+        return STATION_NAME_TO_ID[stationName];
+    }
+    
+    // Wenn wir gerade versucht haben diese zu suchen, skippe
+    if (MAPPING_CACHE[stationName] === 'pending') return null;
+    if (MAPPING_CACHE[stationName] === 'failed') return null;
+    
+    try {
+        MAPPING_CACHE[stationName] = 'pending';
+        const results = await searchStops(stationName);
+        
+        if (results && results.length > 0) {
+            STATION_NAME_TO_ID[stationName] = results[0].ref;
+            MAPPING_CACHE[stationName] = 'success';
+            console.log(`✓ ${stationName} → ${results[0].ref}`);
+            return results[0].ref;
+        } else {
+            MAPPING_CACHE[stationName] = 'failed';
+            console.warn(`✗ Keine ID gefunden für: ${stationName}`);
+            return null;
+        }
+    } catch (err) {
+        MAPPING_CACHE[stationName] = 'failed';
+        console.error(`Fehler beim Suchen von ${stationName}:`, err);
+        return null;
+    }
+}
+
+// ─── Hilfsfunktion: Stationsnamen zu IDs konvertieren (mit lazy loading) ────
+async function getStationIdsByName(stationName) {
+    if (!window.combinedStations) return null;
+    
+    // Suche in window.combinedStations
+    for (const groupKey in window.combinedStations) {
+        const group = window.combinedStations[groupKey];
+        if (group.includes(stationName) || groupKey === stationName) {
+            // Konvertiere Namen zu IDs (lazy: nur wenn nötig)
+            const ids = [];
+            for (const name of group) {
+                let id = STATION_NAME_TO_ID[name];
+                if (!id) {
+                    id = await mapStationNameToId(name);
+                }
+                if (id) ids.push(id);
+            }
+            return ids.length > 0 ? ids : null;
+        }
+    }
+    return null;
+}
+
+function getDepartureSortTime(departure) {
+    const iso = isCountdownDefault()
+        ? (departure.estimatedIso || departure.timetabledIso)
+        : (departure.timetabledIso || departure.estimatedIso);
+    return parseCountdownTime(iso)?.getTime() ?? Number.POSITIVE_INFINITY;
+}
+
+// ─── Board laden ──────────────────────────────────────────────────────────────
+
+// Kürzel bzw. Alternativnamen auf den eigentlichen Gruppenschlüssel abbilden (window.groupedStationAliases)
+function resolveGroupAlias(key) {
+    const aliases = window.groupedStationAliases || {};
+    return aliases[key.trim().toUpperCase()] || key;
+}
+
+// Vorschläge für gruppierte Suchbegriffe, die zur Eingabe passen (Teiltreffer, ohne Groß-/Kleinschreibung)
+function groupSuggestionsHtml(q) {
+    const needle = q.trim().toLowerCase();
+    if (!needle || !window.groupedStations) return '';
+    const aliases = window.groupedStationAliases || {};
+    const keys = new Set(Object.keys(window.groupedStations)
+        .filter(key => key.toLowerCase().includes(needle)));
+    Object.entries(aliases)
+        .filter(([alias]) => alias.toLowerCase().includes(needle))
+        .forEach(([, key]) => { if (window.groupedStations[key]) keys.add(key); });
+    return [...keys]
+        .map(key => `
+            <li data-id="${key}" data-name="${key}" class="group-match">
+                <span class="dd-name">${key}</span>
+                <span class="dd-code-center">(Gruppe)</span>
+                <span class="dd-id">${window.groupedStations[key].length} Stationen</span>
+            </li>`)
+        .join('');
+}
+
+// ─── Gruppierte Suchbegriffe (groupedStations) ───────────────────────────────
+// Ein Eintrag wie 'Vignogn': ['ch:1:sloid:…', 'ch:1:sloid:…'] ergibt die Vereinigung
+// der Stationen, die für jedes Mitglied in combinedStations/includedStations definiert sind.
+// Mitglieder können IDs oder Stationsnamen sein. Ohne Eintrag wird null zurückgegeben.
+async function resolveGroupedStation(key) {
+    key = resolveGroupAlias(key);
+    const members = window.groupedStations?.[key];
+    if (!members) return null;
+
+    const ids = new Set();
+    for (const member of members) {
+        let memberIds;
+        if (window.combinedStations?.[member]) {
+            memberIds = window.combinedStations[member];
+        } else if (window.includedStations?.[member]) {
+            memberIds = window.includedStations[member];
+        } else if (/^ch:1:sloid:\d+$/.test(member)) {
+            memberIds = [member];
+        } else if (/^[A-Z0-9]{2,6}$/.test(member) && (await initDidokSources(), resolveAbbreviations(member)).length > 0) {
+            // DiDok-Kürzel (z. B. "VIG"): alle zugehörigen Stationsnamen auflösen
+            memberIds = [];
+            for (const name of resolveAbbreviations(member)) {
+                const id = STATION_NAME_TO_ID[name] || await mapStationNameToId(name);
+                if (id) memberIds.push(id);
+            }
+        } else {
+            const id = STATION_NAME_TO_ID[member] || await mapStationNameToId(member);
+            memberIds = id ? [id] : [];
+        }
+        memberIds.forEach(id => ids.add(id));
+    }
+    return ids.size > 0 ? [...ids] : null;
+}
+
+async function loadBoard(stopId = STOP_ID, date = QUERY_DATE, time = QUERY_TIME, opts = {}) {
+    if (!stopId) return;
+    let idsToFetch = [stopId];
+
+    // 0. Gruppierte Suchbegriffe (window.groupedStations, z. B. "Vignogn"): Stationen werden
+    //    über die Definitionen ihrer Mitglieder in combined/included aufgelöst
+    const groupedIds = await resolveGroupedStation(stopId);
+    if (groupedIds) {
+        console.log(`✓ Gefunden in groupedStations: ${stopId}`, groupedIds);
+        idsToFetch = groupedIds;
+    }
+
+    // 1. Versuche, nach ID zu suchen (EINSEITIG: nur wenn stopId ein Key ist)
+    if (COMBINED_STATIONS[stopId]) {
+        console.log(`✓ Gefunden in COMBINED_STATIONS: ${stopId}`);
+        idsToFetch = COMBINED_STATIONS[stopId];
+    } 
+    // 2. Wenn stopId eine ID ist und nicht als Key existiert, versuche in window.combinedStations zu suchen
+    else if (window.combinedStations && window.combinedStations[stopId]) {
+        console.log(`✓ Gefunden in window.combinedStations: ${stopId}`);
+        idsToFetch = window.combinedStations[stopId];
+    }
+    
+        // 2.1. Wenn stopId eine ID ist und nicht als Key existiert, versuche in window.includedStations zu suchen
+    else if (window.includedStations && window.includedStations[stopId]) {
+        console.log(`✓ Gefunden in window.includedStations: ${stopId}`);
+        idsToFetch = window.includedStations[stopId];
+    }
+    
+
+    // 3. Falls stopId ein Name ist (nicht numerisch und nicht SLOID und nicht externe ID), versuche zu mappen
+    // Regex erklärt: ch:1:sloid:XXXXX, 7-8-stellige IDs, und externe IDs mit _ oder : sind keine Namen
+    else if (!/^(ch:1:sloid:\d+|\d{7,8}|[A-Z0-9]+[_:].+)$/.test(stopId) && window.combinedStations) {
+        const group = getStationGroupByName(stopId);
+        if (group) {
+            console.log(`✓ Gefunden als Gruppenschlüssel: ${stopId}`, group);
+            // Konvertiere Namen zu IDs (lazy: nur wenn nötig)
+            const ids = [];
+            for (const name of group) {
+                let id = STATION_NAME_TO_ID[name];
+                if (!id) {
+                    id = await mapStationNameToId(name);
+                }
+                if (id) ids.push(id);
+            }
+            if (ids.length > 0) {
+                idsToFetch = ids;
+            }
+        }
+    }
+    
+    try {
+        showStatus('Lade kombinierte Fahrplandaten…', 'info');
+        const loadedAt = Date.now();
+        const fetchWindow = (d, t) => Promise.all(idsToFetch.map(id => fetchDepartures(id, buildISO(d, t))));
+        let results;
+        let windowStart;
+        let anchorMs = null;
+        if (opts.earlierThan) {
+            // Früher: Fenster direkt vor dem bisherigen laden, ohne Lücke
+            anchorMs = windowFirst(opts.earlierThan);
+            const earlier = await loadEarlierWindow({
+                oldResults: opts.earlierThan,
+                oldStart: opts.earlierStart,
+                fetchWindow: start => {
+                    const f = formatZurichDateTime(start);
+                    return fetchWindow(f.date, f.time);
+                }
+            });
+            results = earlier.results;
+            windowStart = earlier.start.getTime();
+            applyQueryDateTime(earlier.start);
+        } else {
+            results = await fetchWindow(date, time);
+            windowStart = (date || time)
+                ? (parseCountdownTime(buildISO(date, time))?.getTime() ?? loadedAt)
+                : loadedAt;
+        }
+        WINDOW_RESULTS = results;
+        WINDOW_START = windowStart;
+        ALL_DEPS = results.flat();
+        
+        ALL_DEPS.sort((a, b) => getDepartureSortTime(a) - getDepartureSortTime(b));
+        renderBoard(ALL_DEPS);
+ 
+        // Nach Früher bleibt die Ansicht bei der bisher obersten Fahrt, sonst Tafelanfang
+        if (!scrollToAnchor(anchorMs)) {
+            const boardTitle = document.getElementById('status-message');
+            if (boardTitle) {
+                boardTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+        
+        const timestamp = new Date().toLocaleTimeString('de-CH');
+        showStatus(`Aktualisiert: ${timestamp} (${idsToFetch.length} Stationen)`, 'success');
+    } catch (error) {
+        showStatus(`Fehler: ${error.message}`, 'error');
+    }
+}
+
+// Hilfsfunktion
+function updateBoardControls(hasBoard, hasStop = false) {
+    // Früher/Später bleiben auch bei leerem Filter oder leerem Fenster sichtbar
+    const showTime = hasBoard || hasStop;
+    document.getElementById('departure-time-controls')?.classList.toggle('hidden', !showTime);
+    document.getElementById('departure-time-controls-next')?.classList.toggle('hidden', !showTime);
+    document.getElementById('gtfs-search-control')?.classList.toggle('hidden', hasBoard);
+}
+
+function restripeRows() {
+    let visibleIndex = 0;
+    document.querySelectorAll('.dep-row').forEach(row => {
+        row.classList.remove('row-odd', 'row-even');
+        if (row.classList.contains('filtered-dest')) return;
+        visibleIndex++;
+        row.classList.add(visibleIndex % 2 === 1 ? 'row-odd' : 'row-even');
+    });
+}
+
+// Bus und Tram haben Kanten (Kt.), alle anderen Verkehrsmittel Gleise (Gl.)
+function usesEdge(dep) {
+    const group = getCategory(dep);
+    return group === 'tram' || group === 'bus' || (dep.cat || '').toUpperCase() === 'BUS';
+}
+
+function platformHeader(deps) {
+    const hasEdge = deps.some(usesEdge);
+    const hasTrack = deps.some(d => !usesEdge(d));
+    if (hasEdge && hasTrack) return 'Gl.<br>Kante';
+    return hasEdge ? 'Kante' : 'Gleis';
+}
+
+function renderBoard(departures) {
+	//console.log("Sichtbare Stationen:", departures.map(d => d.stopName));
+    // 1. Filtern der Abfahrten (Unterstützt Multi-Select Sets)
+    
+    const visible = ACTIVE_CAT.has('all')
+    	? departures
+    	: departures.filter(d => ACTIVE_CAT.has(getCategory(d))); // ← Ganzes Objekt übergeben!
+    
+    const board = DOM.board();
+    if (!board) return;
+    updateBoardControls(visible.length > 0, Boolean(STOP_ID));
+
+    if (visible.length === 0) {
+        board.innerHTML = '<p class="empty">Keine Abfahrten für diesen Filter gefunden.</p>';
+        return;
+    }
+
+    // Prüfen, ob wir Daten von verschiedenen Stationen haben (für den StationHint)
+    const distinctStations = new Set(visible.map(d => d.stopName));
+    const showStationHint = distinctStations.size > 1;
+
+    let html = `
+        <table class="departure-table">
+            <thead>
+                <tr>
+                    <th class="th-time">Zeit</th>
+                    <th class="th-line">Linie</th>
+                    <th class="th-dest">Ziel</th>
+                    <th class="th-platform">${platformHeader(visible)}</th>
+                </tr>
+            </thead>
+            <tbody>
+    `;
+
+    visible.forEach((dep, index) => {
+        // ← Vias als komma-separierter String für Zielfilter vorbereiten
+        const viasStr = dep.vias ? dep.vias.join(' · ') : '';
+        const destinationTerms = [
+            ...getDestinationTerms(dep.destination),
+            ...(dep.vias || []).flatMap(getDestinationTerms)
+        ];
+
+        let fullLine = dep.line;
+        if (dep.cat && !dep.line.startsWith(dep.cat)) {
+            fullLine = `${dep.cat}${dep.line}`;
+        }
+
+        const lineType = getLineType({ category: dep.cat, line: dep.line, operatorRef: dep.operatorRef, operatorName: dep.operatorName });
+        if (lineType === 'VBZ-18') {
+            fullLine = 'S18';
+        }
+
+        const isCancelledAtCurrent = dep.calls.current?.cancelled;
+
+        // Zeit & Verspätung
+        const delayBadge = (dep.delayed && dep.delayMinutes > 0.9)
+            ? `<span class="delay-badge">${dep.delayDisplay}</span>`
+            : '';
+
+        const countdownTarget = dep.estimatedIso || dep.timetabledIso || '';
+        const countdownDefault = isCountdownDefault() && !isCancelledAtCurrent && countdownTarget;
+        const timeText = countdownDefault ? formatCountdown(countdownTarget) : dep.time;
+        const timeAttributes = ` data-clock="${dep.time}"${countdownDefault ? ` data-cd-target="${countdownTarget}"` : ''}`;
+        const displayedDelayBadge = countdownDefault
+            ? delayBadge.replace('class="delay-badge"', 'class="delay-badge" style="display:none"')
+            : delayBadge;
+        let timeCell = `<span class="time"${timeAttributes}>${timeText}</span><br>${displayedDelayBadge}`;
+        if (isCancelledAtCurrent) {
+            timeCell = `<span style="color:red; font-weight:bold; text-decoration:line-through;">${dep.time}</span><br><span style="color:red; font-size: 0.85em;">Ausfall</span>`;
+        }
+
+        const viaClass = VIA_VISIBLE ? '' : 'hidden';
+        const viaHtml = dep.vias.length > 0
+            ? `<span class="via ${viaClass}">via ${dep.vias.join(' · ')}</span>`
+            : '';
+
+        // StationHint: Zeigt den Bahnhofsnamen nur bei kombinierten Ansichten an
+        const stationHint = showStationHint && dep.stopName
+            ? `<div class="station-hint">ab ${dep.stopName}</div>` 
+            : '';
+			
+
+        // Ersatzzug Style
+        const unplannedStyle = dep.unplanned
+            ? 'background-color: #00cc44; color: #000; border-radius: 3px; padding: 1px 5px; display: inline-block; border: 1px solid #009933; font-weight: bold;'
+            : '';
+
+        // ─── GEÄNDERTER BEREICH START ────────────────────────────────────────
+        let formationUrl = `/formation-new/?train=${dep.journeyNumber}`;
+        const evuCode = getEvuFromOperatorRef(dep.operatorRef);
+        if (evuCode) {
+            formationUrl += `&evu=${encodeURIComponent(evuCode)}`;
+        }
+        formationUrl = withCountdownParam(formationUrl);
+
+        const journeyNumHtml = dep.journeyNumber
+            ? (hasFormationSupport(dep)
+                ? `<div class="journey-num" style="${unplannedStyle}"><a href="${formationUrl}" class="journey-num">${dep.journeyNumber}</a></div>`
+                : `<div class="journey-num" style="${unplannedStyle}">${dep.journeyNumber}</div>`)
+            : '';
+
+        // Ereigniszeile
+        let situationRowHtml = '';
+        let infoBtn = '';
+
+        if (dep.situations && dep.situations.length > 0) {
+            infoBtn = `<button class="btn-sit-info" style="background: #e60000; color: white; border: none; border-radius: 50%; width: 22px; height: 22px; font-weight: bold; cursor: pointer; margin-left: 8px; line-height: 1;">i</button>`;
+
+            const sitContent = dep.situations.map(s => {
+                const parts = [];
+                if (s.summary) parts.push(`<strong>${s.summary}</strong>`);
+                if (s.reason) parts.push(`<strong style="color:#c00;">Grund:</strong> ${s.reason}`);
+                if (s.desc) parts.push(`<strong>Info:</strong> ${s.desc}`);
+                if (s.consequence) parts.push(`<strong style="color:#e60000;">Folge:</strong> ${s.consequence}`);
+                if (s.rec) parts.push(`<strong style="color:#006600;">Empfehlung:</strong> ${s.rec}`);
+                if (s.duration) parts.push(`<strong style="color:#0066cc;">Dauer:</strong> ${s.duration}`);
+                return parts.join('<br>');
+            }).join('<hr style="margin:8px 0; border:none; border-top:1px solid #ccc;">');
+
+            situationRowHtml = `
+                <tr class="ereignisgrund-row" id="situation-${index}" style="display: none;">
+                    <td colspan="4">
+                        <div class="ereignis-content">
+                            <span class="ereignis-icon">⚠️</span>
+                            <div style="margin-top:8px; line-height:1.5;">${sitContent}</div>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }
+
+        const chainHtml = buildChain(dep);
+        const platClass = dep.platformChanged ? 'plat-change' : '';
+        const operatingDay = dep.timetabledIso ? dep.timetabledIso.slice(0, 10) : QUERY_DATE;
+
+        html += `
+            <tr class="dep-row ${dep.delayed ? 'row-delayed' : ''} ${isCancelledAtCurrent ? 'row-cancelled' : ''}"
+                data-index="${index}"
+                data-dest="${dep.destination || ''}"
+                data-vias="${viasStr}"
+                data-dest-terms="${destinationTerms.join('|')}"
+                data-line="${dep.line || ''}"
+                data-line-label="${fullLine || ''}"
+                data-trip="${dep.journeyNumber || ''}"
+                data-cat="${dep.cat || ''}"
+                data-operator-name="${dep.operatorName || ''}"
+                data-operator-ref="${dep.operatorRef || ''}">
+                <td class="col-time" data-tt="${dep.timetabledIso || ''}" data-est="${dep.estimatedIso || ''}">${timeCell}</td>
+                <td class="col-line">
+                    <div class="line-container">
+                        <a href="${withCountdownParam(`/trip/?sjyid=${encodeURIComponent(dep.journeyRef)}&date=${encodeURIComponent(operatingDay)}`)}"><span class="line-badge" data-type="${lineType}" operator="${dep.operatorName}" data-line="${dep.line}">${fullLine}</span></a>
+                        ${journeyNumHtml}
+                    </div>
+                </td>
+                <td class="col-dest">
+                    <span class="destination" style="${isCancelledAtCurrent ? 'color:#999;' : ''}">${dep.destination}</span> 
+                    ${infoBtn}
+                    ${viaHtml ? '<br>' + viaHtml : ''}<br>
+                    ${stationHint}
+                </td>
+                <td class="col-platform">
+                    <span class="platform-value ${platClass}">${dep.platform}</span>
+                    ${dep.calls.current?.requestStop ? '<span class="request-stop-badge">HaV</span>' : ''}
+                </td>
+            </tr>
+            ${situationRowHtml}
+            <tr class="chain-row" id="chain-${index}" style="display:none;">
+                <td colspan="4">${chainHtml}</td>
+            </tr>
+        `;
+    });
+
+    html += '</tbody></table>';
+    board.innerHTML = html;
+    updateDestFilterOptions(visible);
+    restripeRows();
+    applyDestFilter();
+
+    // Event-Listener
+    document.querySelectorAll('.dep-row').forEach(row => {
+        row.addEventListener('click', () => {
+            const idx = row.dataset.index;
+            const chainRow = document.getElementById(`chain-${idx}`);
+            const isOpen = chainRow.style.display !== 'none';
+            document.querySelectorAll('.chain-row').forEach(r => r.style.display = 'none');
+            document.querySelectorAll('.dep-row').forEach(r => r.classList.remove('active'));
+            if (!isOpen) {
+                chainRow.style.display = 'table-row';
+                row.classList.add('active');
+            }
+        });
+
+    });
+
+    document.querySelectorAll('.col-time').forEach(cell => {
+        if (cell.closest('.row-cancelled')) return;
+        const time = cell.querySelector('.time');
+        const badge = cell.querySelector('.delay-badge');
+        bindTimeToggle(cell, time, badge);
+    });
+    startCountdownTicker();
+
+    document.querySelectorAll('.btn-sit-info').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = btn.closest('.dep-row').dataset.index;
+            const sitRow = document.getElementById(`situation-${idx}`);
+            if (sitRow) {
+                const isVisible = sitRow.style.display === 'table-row';
+                sitRow.style.display = isVisible ? 'none' : 'table-row';
+            }
+        });
+    });
+
+    document.querySelectorAll('.chain-clickable').forEach(el => {
+        el.addEventListener('click', e => {
+            e.stopPropagation();
+            const stopRef = el.dataset.stopRef;
+            const stopName = el.dataset.stopName;
+            const arrivalIso = el.dataset.arrivalIso;
+            if (!stopRef) return;
+            STOP_ID = stopRef;
+            DOM.stopInput().value = stopName || stopRef;
+            QUERY_DATE = arrivalIso ? isoToDate(arrivalIso) : (QUERY_DATE || todayISO());
+            QUERY_TIME = arrivalIso ? isoToTime(arrivalIso) : QUERY_TIME;
+            // Date/Time Inputs aktualisieren
+            const di = DOM.dateInput();
+            if (di) di.value = QUERY_DATE;
+            const ti = DOM.timeInput();
+            if (ti) ti.value = QUERY_TIME;
+            // Nicht syncInputsFromState() aufrufen, weil das den Namen überschreiben würde!
+            updateUrlParams();
+            loadBoard(STOP_ID, QUERY_DATE, QUERY_TIME);
+            startAutoRefresh();
+        });
+    });
+}
+
+// ─── Live-Position berechnen ─────────────────────────────────────────────────
+function computeTrainPosition(dep, allStops) {
+    // ✅ IMMER echte Zeit nutzen (nicht QUERY_DATE/QUERY_TIME)
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const seconds = String(d.getSeconds()).padStart(2, '0');
+    const nowISO = `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
+
+    if (!nowISO) return { state: 'unknown' };
+    
+    for (let i = 0; i < allStops.length; i++) {
+        const stop = allStops[i];
+        const arrIso = stop.arrivalEstimated ?? stop.arrivalTime;
+        const depIso = stop.departureEstimated ?? stop.departureTime;
+        const afterArr = !arrIso || compareISO(nowISO, arrIso) >= 0;
+        const beforeDep = !depIso || compareISO(nowISO, depIso) <= 0;
+        if (afterArr && beforeDep) {
+            return { state: 'at-stop', stopIndex: i };
+        }
+        if (depIso && compareISO(nowISO, depIso) > 0 && i < allStops.length - 1) {
+            const nextStop = allStops[i + 1];
+            const nextArrIso = nextStop.arrivalEstimated ?? nextStop.arrivalTime;
+            if (nextArrIso && compareISO(nowISO, nextArrIso) < 0) {
+                return { state: 'between', fromIndex: i, toIndex: i + 1 };
+            }
+        }
+    }
+    return { state: 'unknown' };
+}
+
+// ─── Perlschnur aufbauen ─────────────────────────────────────────────────────
+
+function buildChain(dep) {
+    const calls = dep.calls;
+    if (!calls) return '<p class="chain-empty">Keine Haltedaten verfügbar.</p>';
+
+    const all = [
+        ...calls.previous.map(c => ({ ...c, type: 'previous' })),
+        calls.current ? { ...calls.current, type: 'current' } : null,
+        ...calls.onward.map(c => ({ ...c, type: 'onward' }))
+    ].filter(Boolean);
+
+    if (all.length <= 1) return '<p class="chain-empty">Keine weiteren Halte.</p>';
+
+    const pos = computeTrainPosition(dep, all);
+
+    let html = renderBoardChain(all, pos, { quayLabel: usesEdge(dep) ? 'Kt.' : 'Gl.', clickIsoFallsBackToDeparture: false });
+
+    const metaParts = [];
+    if (dep.journeyRef) {
+        metaParts.push(`
+            <span class="meta-journeyref"
+                  style="cursor:pointer; font-family:monospace;"
+                  onclick="navigator.clipboard.writeText('${dep.journeyRef}'); const t=this; const o=t.innerText; t.innerText='✅ Kopiert!'; setTimeout(() => t.innerText=o, 1000);">
+                ${dep.journeyRef}
+            </span>`);
+    }
+    if (dep.operatorName) metaParts.push(`<span class="meta-operator">Betreiber: ${dep.operatorName}${dep.operatorRef && dep.operatorRef !== dep.operatorName ? ` (${dep.operatorRef})` : ''}</span>`);
+    
+    // ✅ NEW: Service-Attribute anzeigen (Fahrplanänderung, Niederflur, etc.)
+    if (dep.serviceAttributes && dep.serviceAttributes.length > 0) {
+        const attrTexts = dep.serviceAttributes.map(attr => attr.text).join(', ');
+        metaParts.push(`<span class="meta-attributes">Attribute: ${attrTexts}</span>`);
+    }
+    
+    if (metaParts.length > 0) {
+        html += `<div class="chain-meta-footer">${metaParts.join('<span class="meta-sep"> | </span>')}</div>`;
+    }
+
+    return html;
+}
+
+// ─── Status ───────────────────────────────────────────────────────────────────
+
+function showStatus(msg, type) {
+    const el = DOM.status();
+    if (el) {
+        el.textContent = msg;
+        el.className   = `status-${type}`;
+    }
+}
+
+// ─── Auto-Refresh ─────────────────────────────────────────────────────────────
+
+function startAutoRefresh() {
+    stopAutoRefresh();
+    if (!QUERY_DATE && !QUERY_TIME) {
+        refreshTimer = setInterval(() => loadBoard(), REFRESH_MS);
+    }
+}
+
+function stopAutoRefresh() {
+    if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+}
+
+// ─── Favoritenleiste rendern ──────────────────────────────────────────────────
+
+function renderFavBar() {
+    const bar = DOM.favBar();
+    if (!bar) return;
+
+    bar.innerHTML = FAVORITES.map(fav => {
+        const isActive = STOP_ID === fav.id;
+        // Wir fügen eine CSS-Klasse hinzu, wenn er "bereit zum Löschen" ist
+        return `<button class="fav-btn${isActive ? ' active' : ''}" 
+                        data-id="${fav.id}" 
+                        data-confirm="false">
+            ${fav.name}
+        </button>`;
+    }).join('');
+
+    bar.querySelectorAll('.fav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.id;
+            const isCurrentlyActive = (STOP_ID === id);
+            const isConfirming = btn.dataset.confirm === "true";
+
+            // FALL 1: Normaler Klick auf einen inaktiven Favoriten
+            if (!isCurrentlyActive) {
+                STOP_ID = id;
+                DOM.stopInput().value = btn.innerText;
+                updateUrlParams();
+                loadBoard();
+                updateFavHighlight();
+                return;
+            }
+
+            // FALL 2: Klick auf den bereits aktiven Favoriten (Lösch-Modus aktivieren)
+            if (isCurrentlyActive && !isConfirming) {
+                // Alle anderen Buttons zurücksetzen, falls da noch einer im Lösch-Modus war
+                bar.querySelectorAll('.fav-btn').forEach(b => {
+                    b.dataset.confirm = "false";
+                    b.innerText = FAVORITES.find(f => f.id === b.dataset.id).name;
+                });
+
+                btn.dataset.confirm = "true";
+                btn.innerText = "Löschen?"; // Text ändert sich zur Bestätigung
+                btn.style.backgroundColor = "#e60000"; // Signalfarbe Rot
+                return;
+            }
+
+            // FALL 3: Zweiter Klick zur Bestätigung (Endgültig löschen)
+            if (isCurrentlyActive && isConfirming) {
+                FAVORITES = FAVORITES.filter(f => f.id !== id);
+                saveToStorage();
+                renderFavBar();
+                showStatus('Favorit entfernt', 'info');
+            }
+        });
+
+        // Falls du den Rechtsklick für Desktop trotzdem behalten willst:
+        btn.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            FAVORITES = FAVORITES.filter(f => f.id !== btn.dataset.id);
+            saveToStorage();
+            renderFavBar();
+        });
+    });
+}
+
+// ─── Filterleiste ─────────────────────────────────────────────────────────────
+
+function initFilterBar() {
+    const bar = DOM.filterBar();
+    if (!bar) return;
+
+    bar.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const cat = btn.dataset.cat;
+
+            if (cat === 'all') {
+                // Wenn "Alle" geklickt wird: Alles andere abwählen
+                ACTIVE_CAT.clear();
+                ACTIVE_CAT.add('all');
+            } else {
+                // "Alle" entfernen, wenn eine spezifische Kategorie gewählt wird
+                ACTIVE_CAT.delete('all');
+
+                // Toggle-Logik: Wenn schon drin, dann raus. Wenn nicht drin, dann rein.
+                if (ACTIVE_CAT.has(cat)) {
+                    ACTIVE_CAT.delete(cat);
+                } else {
+                    ACTIVE_CAT.add(cat);
+                }
+
+                // Falls am Ende gar nichts mehr angewählt ist, automatisch wieder auf "Alle"
+                if (ACTIVE_CAT.size === 0) {
+                    ACTIVE_CAT.add('all');
+                }
+            }
+
+            // Visuelles Update: Alle Buttons, deren Kategorie im Set ist, werden "active"
+            bar.querySelectorAll('.filter-btn').forEach(b => {
+                b.classList.toggle('active', ACTIVE_CAT.has(b.dataset.cat));
+            });
+
+            renderBoard(ALL_DEPS);
+        });
+    });
+
+    // ─── Via-Toggle-Button ───────────────────────────────────────────────────
+    const toggleViaBtn = document.getElementById('btn-toggle-via');
+    if (toggleViaBtn) {
+        // Setze initial den Status basierend auf VIA_VISIBLE
+        updateViaButtonState(toggleViaBtn);
+
+        toggleViaBtn.addEventListener('click', () => {
+            VIA_VISIBLE = !VIA_VISIBLE;
+            localStorage.setItem('via_visible', VIA_VISIBLE);
+            updateViaButtonState(toggleViaBtn);
+            renderBoard(ALL_DEPS);
+        });
+    }
+}
+
+function updateViaButtonState(btn) {
+    if (VIA_VISIBLE) {
+        btn.classList.add('active');
+        btn.textContent = '✓ Ein';
+    } else {
+        btn.classList.remove('active');
+        btn.textContent = 'x';
+    }
+}
+
+// ─── Stop-Autocomplete ────────────────────────────────────────────────────────
+
+/**
+ * Prüft, ob ein Query in didokmapping vorhanden ist.
+ * Gibt ein Objekt { id (SLOID), name } zurück oder null.
+ * ✅ Löst DiDok-ID immer zu SLOID auf
+ */
+function checkDidokMapping(query) {
+    const q = query.trim().toUpperCase();
+    const name = resolveAbbreviation(q);
+    if (name) {
+        return { id: q, name, isDidokMatch: true };
+    }
+    if (/^\d{7,8}$/.test(q) && name) {
+        const sloidId = /^85\d{5}$/.test(q) ? `ch:1:sloid:${q.substring(2)}` : q;
+        return { id: sloidId, name, isDidokMatch: true };
+    }
+    return null;
+}
+
+/**
+ * Wie checkDidokMapping, liefert aber alle Haltestellen zu einem Kürzel
+ * (Kürzel sind nicht eindeutig). Leere Liste, wenn unbekannt.
+ */
+function checkDidokMappings(query) {
+    const q = query.trim().toUpperCase();
+    return resolveAbbreviations(q).map(name => ({ id: q, name, isDidokMatch: true }));
+}
+
+/**
+ * Löst einen Haltestellennamen zur SLOID auf (exakter Namenstreffer bevorzugt).
+ */
+async function resolveStopIdByName(name) {
+    try {
+        const results = await searchStops(name);
+        const match = results?.find(r => r.name === name) || results?.[0];
+        return match ? String(match.ref) : null;
+    } catch (err) {
+        console.error(`Namensauflösung fehlgeschlagen für "${name}":`, err);
+        return null;
+    }
+}
+
+function initStopSearch() {
+    const input    = DOM.stopInput();
+    const dropdown = DOM.stopDropdown();
+    if (!input || !dropdown) return;
+
+    input.addEventListener('input', () => {
+        clearTimeout(searchDebounce);
+        const q = input.value.trim();
+
+        if (/^\d+$/.test(q)) {
+            closeDropdown();
+            return;
+        }
+
+        if (q.length < 2) {
+            closeDropdown();
+            return;
+        }
+
+        searchDebounce = setTimeout(async () => {
+            try {
+                await initDidokSources();
+                // 0. Gruppierte Suchbegriffe (groupedStations) stehen immer ganz oben
+                const groupHtml = groupSuggestionsHtml(q);
+                // 1. Zuerst in didokmapping prüfen (Exakter Match für Kürzel/Nummer)
+                const didokResults = checkDidokMappings(q);
+
+                if (didokResults.length > 0) {
+                    console.log(`✓ didokmapping Match: "${q}" → ${didokResults.length} Treffer`, didokResults.map(r => r.name));
+                    // Bei direktem Match ist die Eingabe oft das Kürzel selbst
+                    // Der erste Treffer behält das Kürzel als ID, weitere werden beim Klick über den Namen aufgelöst
+                    dropdown.innerHTML = groupHtml + didokResults.map((didokResult, index) => {
+                        const displayCode = q.toUpperCase() !== didokResult.id.toUpperCase() ? q.toUpperCase() : '';
+                        return `
+                        <li data-id="${didokResult.id}" data-name="${didokResult.name}"${index > 0 ? ' data-resolve-name="1"' : ''} class="didok-match">
+                            <span class="dd-name">${didokResult.name}</span>
+                            <span class="dd-code-center">${displayCode}</span>
+                            <span class="dd-id">${didokResult.id}</span>
+                        </li>
+                    `;
+                    }).join('');
+                    dropdown.classList.remove('hidden');
+                    return;
+                }
+                
+                // 2. Falls kein direkter Match: API-Suche mit DiDok-Ergänzung
+                console.log(`✗ didokmapping kein Match, frage API…`);
+                const results = await searchStops(q);
+
+                if (!results || results.length === 0) {
+                    dropdown.innerHTML = groupHtml || '<li class="no-res">Keine Treffer</li>';
+                    dropdown.classList.remove('hidden');
+                    return;
+                }
+
+                // Generiere Dropdown-Liste und suche für jeden API-Treffer das Kürzel
+                dropdown.innerHTML = groupHtml + results.map(r => {
+                    let shortcut = '';
+                    
+                    shortcut = findAbbreviationByName(r.name) || '';
+
+                    return `
+                        <li data-id="${r.ref}" data-name="${r.name}">
+                            <span class="dd-name">${r.name}</span>
+                            <span class="dd-code-center">${shortcut ? `(${shortcut})` : ''}</span>
+                            <span class="dd-id">${r.ref}</span>
+                        </li>
+                    `;
+                }).join('');
+
+                dropdown.classList.remove('hidden');
+            } catch (err) {
+                console.error("Suche fehlgeschlagen:", err);
+                closeDropdown();
+            }
+        }, 300);
+    });
+
+    dropdown.addEventListener('click', async e => {
+        const li = e.target.closest('li');
+        if (!li || li.classList.contains('no-res')) return;
+
+        let stopId = li.dataset.id;
+        input.value = li.dataset.name;
+        closeDropdown();
+
+        // Weitere Treffer zu einem mehrdeutigen Kürzel: Kürzel allein wäre nicht eindeutig
+        if (li.dataset.resolveName) {
+            stopId = await resolveStopIdByName(li.dataset.name) || stopId;
+        }
+        STOP_ID = stopId;
+
+        updateUrlParams();
+        loadBoard();
+        updateFavHighlight();
+        startAutoRefresh();
+    });
+
+    input.addEventListener('keydown', async e => {
+        if (e.key === 'Enter') {
+            await initDidokSources();
+            const first = dropdown.querySelector('li:not(.no-res)');
+            if (first) {
+                STOP_ID     = first.dataset.id;
+                input.value = first.dataset.name;
+                closeDropdown();
+            } else {
+                const v = input.value.trim();
+                // Erst didokmapping prüfen
+                const didokResult = checkDidokMapping(v);
+                if (didokResult) {
+                    STOP_ID = didokResult.id; // Bereits SLOID
+                    input.value = didokResult.name;
+                } else if (/^\d{7,8}$/.test(v)) {
+                    // ✅ Falls es eine DiDok-ID ist (85XXXXX), konvertiere zu SLOID
+                    if (/^85\d{5}$/.test(v)) {
+                        STOP_ID = `ch:1:sloid:${v.substring(2)}`;
+                    } else {
+                        STOP_ID = v;
+                    }
+                }
+            }
+
+            if (STOP_ID) {
+                updateUrlParams();
+                loadBoard();
+                updateFavHighlight();
+                startAutoRefresh();
+            }
+        }
+
+        if (e.key === 'Escape') {
+            closeDropdown();
+        }
+    });
+
+    document.addEventListener('click', e => {
+        if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+            closeDropdown();
+        }
+    });
+}
+
+function closeDropdown() {
+    const dd = DOM.stopDropdown();
+    if (dd) { dd.innerHTML = ''; dd.classList.add('hidden'); }
+}
+
+function distanceInMetres(latitude1, longitude1, latitude2, longitude2) {
+    const earthRadius = 6371000;
+    const toRadians = degrees => degrees * Math.PI / 180;
+    const latitudeDelta = toRadians(latitude2 - latitude1);
+    const longitudeDelta = toRadians(longitude2 - longitude1);
+    const a = Math.sin(latitudeDelta / 2) ** 2
+        + Math.cos(toRadians(latitude1)) * Math.cos(toRadians(latitude2))
+        * Math.sin(longitudeDelta / 2) ** 2;
+    return 2 * earthRadius * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getCurrentPosition() {
+    return new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 30000
+        });
+    });
+}
+
+async function findNearbyStations() {
+    const button = DOM.nearbyBtn();
+    const dropdown = DOM.stopDropdown();
+    if (!button || !dropdown) return;
+
+    if (!window.isSecureContext && !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+        showStatus('Standortsuche funktioniert nur über HTTPS.', 'error');
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = '📍 …';
+    closeDropdown();
+
+    try {
+        const position = await getCurrentPosition();
+        const { latitude, longitude } = position.coords;
+        let stations = await searchStopsNearLocation(latitude, longitude, 1000);
+        if (stations.length === 0) stations = await searchStopsNearLocation(latitude, longitude, 3000);
+
+        const uniqueStations = new Map();
+        stations.forEach(station => {
+            const distance = distanceInMetres(latitude, longitude, station.latitude, station.longitude);
+            const current = uniqueStations.get(station.ref);
+            if (!current || distance < current.distance) {
+                uniqueStations.set(station.ref, { ...station, distance });
+            }
+        });
+
+        const nearbyStations = [...uniqueStations.values()].sort((a, b) => a.distance - b.distance);
+        if (nearbyStations.length === 0) {
+            showStatus('Keine Station im Umkreis gefunden.', 'error');
+            return;
+        }
+
+        dropdown.innerHTML = nearbyStations.map(station => `
+            <li data-id="${station.ref}" data-name="${station.name}">
+                <span class="dd-name">${station.name}</span>
+                <span class="dd-distance">${Math.round(station.distance)} m</span>
+            </li>
+        `).join('');
+        dropdown.classList.remove('hidden');
+        showStatus('', '');
+    } catch (error) {
+        const message = error.code === 1
+            ? 'Standortberechtigung verweigert.'
+            : error.code === 2 || error.code === 3
+                ? 'Standort nicht verfügbar oder Zeitüberschreitung.'
+            : 'OJP-Fehler bei der Stationssuche.';
+        showStatus(message, 'error');
+    } finally {
+        button.disabled = false;
+        button.textContent = '📍';
+    }
+}
+
+// ─── Uhr ──────────────────────────────────────────────────────────────────────
+
+function updateClock() {
+    const el = document.getElementById('live-clock');
+    if (!el) return;
+    const now = new Date();
+    el.textContent =
+        String(now.getHours()).padStart(2,'0') + ':' +
+        String(now.getMinutes()).padStart(2,'0') + ':' +
+        String(now.getSeconds()).padStart(2,'0');
+}
+// ─── Zeit-Controlls ───────────────────────────────────────────────────
+
+function offsetTime(minutes) {
+    const now = new Date();
+    const currentZurich = formatZurichDateTime(now);
+    const baseDate = QUERY_DATE || currentZurich.date;
+    const baseTime = QUERY_TIME || currentZurich.time;
+    const dateObj = parseCountdownTime(`${baseDate}T${baseTime}:00`) || now;
+    const target = new Date(dateObj.getTime() + minutes * 60000);
+    setQueryDateTime(target);
+}
+
+function applyQueryDateTime(dateObj) {
+    const formatted = formatZurichDateTime(dateObj);
+    QUERY_DATE = formatted.date;
+    QUERY_TIME = formatted.time;
+    const di = DOM.dateInput();
+    if (di) di.value = QUERY_DATE;
+    const ti = DOM.timeInput();
+    if (ti) ti.value = QUERY_TIME;
+    updateUrlParams();
+}
+
+function setQueryDateTime(dateObj) {
+    applyQueryDateTime(dateObj);
+    stopAutoRefresh();
+    return loadBoard();
+}
+
+// Früher/Später arbeiten mit dem geladenen Fenster (shared/board-paging.js),
+// nicht mit den sichtbaren Zeilen. Filter ändern das Paging also nicht.
+async function navigateByVisibleDepartures(direction) {
+    if (pagingBusy) return;
+    pagingBusy = true;
+    try {
+        const next = direction > 0 ? nextWindowStart(WINDOW_RESULTS) : null;
+        if (direction > 0 && next) {
+            await setQueryDateTime(next);
+        } else if (direction < 0 && WINDOW_START !== null && windowFirst(WINDOW_RESULTS) !== null) {
+            stopAutoRefresh();
+            await loadBoard(STOP_ID, QUERY_DATE, QUERY_TIME, { earlierThan: WINDOW_RESULTS, earlierStart: WINDOW_START });
+        } else {
+            offsetTime(direction * 20); // leeres Fenster: feste 20 Minuten
+        }
+    } finally {
+        pagingBusy = false;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initHeaderHeight();
+    blockZoom();
+    updateBoardControls(ALL_DEPS.length > 0);
+    const btnPrev = document.getElementById('btn-time-prev');
+    const btnNext = document.getElementById('btn-time-next');
+    const btnNow = document.getElementById('btn-time-now');
+
+    if (btnPrev) btnPrev.onclick = () => navigateByVisibleDepartures(-1);
+    if (btnNext) btnNext.onclick = () => navigateByVisibleDepartures(1);
+    
+    if (btnNow) {
+        btnNow.onclick = () => {
+            QUERY_DATE = '';
+            QUERY_TIME = '';
+            // Nur Date/Time Inputs aktualisieren, nicht das Stop-Feld
+            const di = DOM.dateInput();
+            if (di) di.value = '';
+            const ti = DOM.timeInput();
+            if (ti) ti.value = '';
+            updateUrlParams();
+            loadBoard();
+            startAutoRefresh(); // Zurück im "Live"-Modus
+        };
+    }
+});
+
+// ─── Browser-Navigation ───────────────────────────────────────────────────────
+
+window.addEventListener('popstate', () => {
+    const p   = new URLSearchParams(window.location.search);
+    STOP_ID    = p.get('stop')  ?? '';
+    QUERY_DATE = p.get('date')  ?? '';
+    QUERY_TIME = p.get('time')  ?? '';
+    syncInputsFromState();
+    if (STOP_ID) loadBoard();
+});
+
+// ─── FREITEXTFILTER ──────────────────────────────────────────────────────────
+
+/**
+ * Initialisiert den Freitextfilter und registriert Event-Listener.
+ */
+function initDestFilter() {
+    const destFilterEl = document.getElementById('destFilter');
+    const dropdown = document.getElementById('dest-filter-dropdown');
+    if (!destFilterEl) return;
+    const clear = document.querySelector('[data-filter-clear]');
+    
+    destFilterEl.addEventListener('input', () => {
+        updateDestFilterDropdown();
+        applyDestFilter();
+    });
+    destFilterEl.addEventListener('focus', updateDestFilterDropdown);
+
+    clear?.addEventListener('click', () => {
+        destFilterEl.value = '';
+        closeDestFilterDropdown();
+        applyDestFilter();
+    });
+
+    dropdown?.addEventListener('mousedown', event => {
+        const option = event.target.closest('[data-dest-value]');
+        if (!option) return;
+        event.preventDefault();
+        destFilterEl.value = option.dataset.destValue;
+        dropdown.classList.add('hidden');
+        applyDestFilter();
+    });
+
+    destFilterEl.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeDestFilterDropdown();
+    });
+
+    document.addEventListener('pointerdown', event => {
+        if (!event.target.closest('#dest-filter-bar')) closeDestFilterDropdown();
+    });
+}
+
+function closeDestFilterDropdown() {
+    document.getElementById('dest-filter-dropdown')?.classList.add('hidden');
+}
+
+function normalizeDestFilterValue(value) {
+    return String(value || '').trim().toLocaleLowerCase('de-CH').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function getDestinationTerms(value) {
+    const name = String(value || '').trim();
+    if (!name) return [];
+
+    const normalizedName = normalizeDestFilterValue(name);
+    const terms = [normalizedName];
+    terms.push(...findAbbreviationsByName(name).map(code => normalizeDestFilterValue(code)));
+    return terms;
+}
+
+function updateDestFilterOptions(departures) {
+    const options = document.getElementById('dest-filter-dropdown');
+    if (!options) return;
+
+    const values = new Map();
+    departures.forEach(dep => {
+        [dep.destination, ...(dep.vias || [])].forEach(value => {
+            const name = String(value || '').trim();
+            if (!name) return;
+            const terms = getDestinationTerms(name);
+            values.set(terms[0], { name, terms });
+        });
+    });
+
+    options._values = [...values.values()]
+        .sort((a, b) => a.name.localeCompare(b.name, 'de-CH'));
+    options.innerHTML = '';
+    closeDestFilterDropdown();
+}
+
+function updateDestFilterDropdown() {
+    const input = document.getElementById('destFilter');
+    const dropdown = document.getElementById('dest-filter-dropdown');
+    if (!input || !dropdown?._values) return;
+
+    const query = normalizeDestFilterValue(input.value);
+    const matches = dropdown._values
+        .filter(({ name, terms }) => !query || [name, ...terms.slice(1).map(code => code.toUpperCase())]
+            .some(value => normalizeDestFilterValue(value).includes(query)))
+        .slice(0, 8);
+
+    dropdown.innerHTML = matches.map(({ name, terms }) => {
+        const code = terms[1] ? ` <span class="dd-code-center">${terms[1].toUpperCase()}</span>` : '';
+        const escapedName = name.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+        return `<li data-dest-value="${escapedName}"><span class="dd-name">${escapedName}</span>${code}</li>`;
+    }).join('');
+    dropdown.classList.toggle('hidden', matches.length === 0);
+}
+
+/**
+ * Filtert nach Ziel oder Via (inkl. DiDok-Kürzeln), Linie, Zugnummer und Betreiber.
+ */
+
+function applyDestFilter() {
+    const destFilterEl = document.getElementById('destFilter');
+    if (!destFilterEl) return;
+    
+    const query = destFilterEl.value.trim().toLowerCase();
+    const normalizedQuery = normalizeDestFilterValue(query);
+
+    document.querySelectorAll('.dep-row').forEach(tr => {
+        const terms = (tr.dataset.destTerms || '').split('|');
+        
+        // Wenn kein Filter, zeige alles
+        if (!query) {
+            tr.classList.remove('filtered-dest');
+            return;
+        }
+        
+        // Linie nur exakt (S3 soll nicht S33 treffen), Zugnummer ab 3 Ziffern auch als Anfang
+        const compact = value => normalizeDestFilterValue(value).replace(/\s+/g, '');
+        const lineQuery = compact(query);
+        const trip = compact(tr.dataset.trip);
+        const operatorMatches = [tr.dataset.operatorName, tr.dataset.operatorRef]
+            .some(value => normalizeDestFilterValue(value).includes(normalizedQuery));
+        const matches = terms.some(term => term.includes(normalizedQuery))
+            || [tr.dataset.line, tr.dataset.lineLabel].some(value => compact(value) === lineQuery)
+            || (trip !== '' && (trip === lineQuery || (lineQuery.length >= 3 && trip.startsWith(lineQuery))))
+            || operatorMatches;
+        
+        tr.classList.toggle('filtered-dest', !matches);
+    });
+    restripeRows();
+}
+
+// ─── DOMContentLoaded ────────────────────────────────────────────────────────
+
+document.addEventListener('DOMContentLoaded', () => {
+
+    syncInputsFromState();
+    renderFavBar();
+    initFilterBar();
+    initStopSearch();
+    DOM.nearbyBtn()?.addEventListener('click', findNearbyStations);
+    updateClock();
+    setInterval(updateClock, 1000);
+    
+
+    DOM.homeBtn()?.addEventListener('click', () => {
+        STOP_ID    = '8582597';
+        QUERY_DATE = '';
+        QUERY_TIME = '';
+        ALL_DEPS   = [];
+        syncInputsFromState();
+        closeDropdown();
+        updateUrlParams();
+        updateFavHighlight();
+        stopAutoRefresh();
+        DOM.board().innerHTML = '';
+        showStatus('', '');
+    });
+
+    DOM.dateInput()?.addEventListener('change', e => {
+        QUERY_DATE = e.target.value;
+        updateUrlParams();
+        if (STOP_ID) loadBoard();
+        startAutoRefresh();
+    });
+
+    DOM.timeInput()?.addEventListener('change', e => {
+        QUERY_TIME = e.target.value;
+        updateUrlParams();
+        if (STOP_ID) loadBoard();
+        startAutoRefresh();
+    });
+
+    DOM.dtClearBtn()?.addEventListener('click', () => {
+        const now = new Date();
+        // ✅ Nutze die gleiche Logik wie todayISO() für korrekte lokale Zeit
+        const offset = now.getTimezoneOffset() * 60000;
+        QUERY_DATE = (new Date(now - offset)).toISOString().slice(0, 10);
+        QUERY_TIME = now.toTimeString().substring(0, 5);
+        // Aktualisiere die Input-Felder
+        const di = DOM.dateInput();
+        if (di) di.value = QUERY_DATE;
+        const ti = DOM.timeInput();
+        if (ti) ti.value = QUERY_TIME;
+        updateUrlParams();
+        if (STOP_ID) loadBoard();
+        stopAutoRefresh(); // Auto-Refresh stoppen, da wir jetzt ein fixes Datum haben
+    });
+
+    DOM.refreshBtn()?.addEventListener('click', () => {
+        if (STOP_ID) loadBoard();
+    });
+
+    if (STOP_ID) {
+        initDidokSources().then(() => {
+            const didokResult = checkDidokMapping(STOP_ID);
+            if (didokResult) STOP_ID = didokResult.id;
+            syncInputsFromState();
+            loadBoard();
+            startAutoRefresh();
+        });
+    }
+	// In deinen Event-Listenern (DOMContentLoaded)
+	const addFavBtn = document.getElementById('btn-add-fav');
+		if (addFavBtn) {
+			addFavBtn.addEventListener('click', () => {
+				const name = DOM.stopInput().value;
+				// Nur speichern, wenn eine ID vorhanden ist und der Name nicht "Suchen..." oder leer ist
+				if (STOP_ID && name && name !== 'Suchen...') {
+					
+					// Prüfen, ob die ID schon existiert
+					if (!FAVORITES.find(f => f.id === STOP_ID)) {
+						FAVORITES.push({ name: name, id: STOP_ID });
+						saveToStorage(); // Speichert in den LocalStorage
+						renderFavBar();  // Aktualisiert die Anzeige oben
+						showStatus(`${name} gespeichert`, 'success');
+					} else {
+						showStatus('Bereits in Favoriten', 'info');
+					}
+				}
+			});
+		}
+
+    // Aufrufen am Ende der existierenden Event-Listener
+    initDestFilter();
+});

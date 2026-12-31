@@ -18,10 +18,13 @@
     --pifas-searchbar: #d7d7d7;
     --pifas-timenav: #eef;
     --live-red:   #ff3b30;
+	--plat-change:#fcbb00;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-
+html {
+	scrollbar-gutter: stable;
+}
 body {
     font-family: "SBB Web", "Helvetica Neue", Arial, sans-serif;
     background: var(--board-bg);
@@ -31,7 +34,7 @@ body {
     flex-direction: column;
 }
 
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• HEADER â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* HEADER */
 #app-header {
     display: flex;
     justify-content: space-between;
@@ -66,12 +69,14 @@ body {
 }
 #btn-home:hover { background: rgba(255,255,255,0.22); }
 
-#app-title {
+#app-title,
+#app-title a {
     color: white;
     font-size: 1.05em;
     font-weight: 700;
     letter-spacing: 0.04em;
     white-space: nowrap;
+    text-decoration: none;
 }
 
 #header-center {
@@ -246,7 +251,7 @@ body {
 	border: 1px solid var(--sbb-blue);
 }
 
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• FAVORITENLEISTE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/*  FAVORITENLEISTE  */
 #fav-bar {
     display: flex;
     gap: 6px;
@@ -308,7 +313,7 @@ body {
     100% { transform: scale(1); }
 }
 
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• FILTERLEISTE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* FILTERLEISTE */
 #filter-bar {
     display: flex;
     align-items: center;
@@ -321,7 +326,6 @@ body {
 
     gap: 10px;
     flex-wrap: wrap;
-}
 }
 #filter-bar::-webkit-scrollbar { display: none; }
 
@@ -373,7 +377,7 @@ body {
 	color: var(--sbb-blue);
 	cursor: pointer;
 }
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• STATUS â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/*  STATUS  */
 #status-message {
     padding: 4px 14px;
     font-size: 0.73em;
@@ -384,7 +388,7 @@ body {
 .status-error { color: var(--sbb-red) !important; }
 .status-info  { color: var(--text-via) !important; }
 
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• TABELLE â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* TABELLE */
 .departure-table {
     width: 100%;
     border-collapse: collapse;
@@ -425,7 +429,9 @@ body {
 
 
 
-.departure-table tbody tr:hover { background: #1a3a7a; }
+.departure-table tbody tr:hover {
+	background: #1a3a7a;
+}
 
 .departure-table td {
     padding: 2px 8px;
@@ -439,7 +445,7 @@ body {
     display: inline-block;
     font-size: 0.74em;
     color: var(--sbb-red);
-    font-weight: 400;
+    font-weight: 600;
     vertical-align: baseline;
 }
 
@@ -470,7 +476,7 @@ body {
     font-style: normal;
 }
 /* Fernverkehr â€“ rot */
-.line-badge[data-type="ICE"] { background: var(--sbb-red); font-style: italic; font-weight: 400;}
+.line-badge[data-type="ICE"], .line-badge[data-type="EXT"] { background: var(--sbb-red); font-style: italic; font-weight: 400;}
 .line-badge[data-type="IC"],
 .line-badge[data-type="IR"],
 .line-badge[data-type="NJ"],
@@ -499,11 +505,12 @@ body {
 /* Nahverkehr */
 .line-badge[data-type="T"],
 .line-badge[data-type="BP"],
+.line-badge[data-type="EXB"],
 .line-badge[data-type="B"] { background-color: var(--sbb-blue); color: white }
 .line-badge[data-type="EV"] { background-color: var(--sbb-orange); color: #000; }
 .line-badge[data-type="M"] { background-color: #005198; color: #fff }
 /* Nacht */
-.line-badge[data-type="SN"],  { border: 1px solid #000; background-color: #000; color: #fcbb00; }
+.line-badge[data-type="SN"]  { border: 1px solid #000; background-color: #000; color: #fcbb00; }
 .line-badge[data-type="BN"] { border: 1px solid #fcbb00; background-color: #000; color: #fff; }
 .line-badge[data-type="N"]   { background: #000; color: var(--night-gold); border: 1px solid var(--night-gold); }
 /* Schiff */
@@ -515,12 +522,18 @@ body {
 .line-badge[data-type="GB"]  { background: #7f7d32; }
 .line-badge[data-type="PB"]  { background: #2e7d32; }
 
-.journey-num {
+.journey-num, .journey-num a {
     font-size: 0.78em;
     color: var(--text-dim);
     font-family: monospace;
     text-align: center;
     letter-spacing: 0.04em;
+	text-decoration: none;
+}
+
+a:visited {
+	color: none;
+	text-decoration: none;
 }
 
 /* Zielspalte */
@@ -547,7 +560,7 @@ body {
 	font-size: 1em;
 	padding-right: 18px; }
 .plat-change {
-    background: #fcbb00 !important;
+    background: var(--plat-change) !important;
     color: #000 !important;
     font-weight: bold;
     padding: 6px 12px;
@@ -560,7 +573,7 @@ body {
 .dep-row.active { background: #1a3a7a !important; }
 
 /*  PERLSCHNUR */
-.chain-row { background: #07163a !important; }
+.chain-row { background: var(--board-alt) !important; }
 
 .chain {
     display: flex;
@@ -706,6 +719,9 @@ body {
     letter-spacing: 0;
 }
 
+.chain-delay-early { color: #1e88e5; } /* Blau */
+.chain-delay-minor { color: #43a047; } /* Grün */
+
 /* â”€â”€â”€ Info-Spalte â”€â”€â”€ */
 .chain-info {
     display: flex;
@@ -775,18 +791,41 @@ body {
 	top: 50px;
 	box-shadow: 0 4px 12px rgba(0,0,0,0.15);
 	font-size: 0.85em;
-	white-space: normal;"
+	white-space: normal;
+}
+
+/* ─── OperatingDays Badge ────────────────────────────────────────────────────*/
+.operating-days-badge {
+    display: inline-block;
+    min-width: 20px;
+    height: 20px;
+    line-height: 20px;
+    text-align: center;
+    background: var(--board-head, #222);
+    color: var(--text-main, #ccc);
+    border: 1px solid var(--border, #444);
+    border-radius: 3px;
+    font-weight: bold;
+    font-size: 0.85em;
+    letter-spacing: 0.05em;
+    padding: 0 4px;
+    box-sizing: border-box;
+}
+
+.meta-operating-days {
+    font-size: 0.9em;
+    color: var(--text-secondary, #999);
 }
 
 .page-footer {
 	text-decoration: none;
-	padding: 8px 14px;
+	padding: 25px 14px;
 	margin-top: auto;
 	border-top: 1px solid var(--border);
 	background: var(--header-bg);
 }
 
-.page-footer a, a:hover, a:visited, a:active {
-	color: inherit;
+.page-footer a, a:hover, a:active {
+	color: var(--sbb-red);
 	text-decoration: none;
  }

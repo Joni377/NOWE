@@ -19,7 +19,7 @@ logDebug("Eingehender Body (Länge): " . strlen($xmlInput) . " Bytes");
 logDebug("Eingehender Body (Vorschau): " . substr($xmlInput, 0, 200));
 
 $url   = 'https://api.opentransportdata.swiss/ojp20';
-$token = 'eyJvcmciOiI2NDA2NTFhNTIyZmEwNTAwMDEyOWJiZTEiLCJpZCI6IjBiNjE1MGU4ZDg1OTQyNzViNjE3ZWJlZWJkMmE4MTU3IiwiaCI6Im11cm11cjEyOCJ9';
+$token = '';
 
 logDebug("Ziel-URL: $url");
 

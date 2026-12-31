@@ -1,7 +1,7 @@
 :root {
     --sbb-red:    #eb0000;
     --sbb-blue:   #2d327d;
-	  --sbb-orange: #E84E10;
+    --sbb-orange: #E84E10;
     --sob-green:  #7BA55B;
     --sob-blue:   #1A527F;
     --board-bg:   #0a1a4a;
@@ -18,13 +18,14 @@
     --pifas-searchbar: #d7d7d7;
     --pifas-timenav: #eef;
     --live-red:   #ff3b30;
-	  --plat-change:#fcbb00;
+    --plat-change:#fcbb00;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html {
 	scroll-behavior: smooth;
+  scroll-padding-top: 60px;
 	scrollbar-gutter: stable;
 	line-height: 1.5rem;
 }
@@ -40,23 +41,31 @@ p {
   text-align: justify; /* Blocksatz (ginge auch left oder right) */
   hyphens: auto; /* Automatischer Zeilenumbruch bei langen Wörtern */
   word-break: break-word; /* Verhindert Überlaufen von langen Wörtern */
+  padding-top: 10px;
 }
 
+.card p {
+  padding-top: 10px;
+}
+
+hr {
+  margin: 0.75rem 0rem;
+}
 
 .content { 
 	background: var(--board-row); 
 	border: 0.5px solid rgba(255,255,255,0.1); 
 	border-radius: 8px; 
 	padding: 1.5rem; 
-	margin-bottom: 1.5rem; 
 }
+
 /* MOBILE */
-@media screen and (max-width: 600px) {
+@media screen and (max-width: 599px) {
   .content {
     padding: 0.5rem;
   }
   .desktopbox {
-    display: none important;
+    display: none !important;
   }
 }
 /* DESKTOP */
@@ -74,33 +83,35 @@ p {
 	background: var(--board-alt); 
 	border: 0.5px solid rgba(255,255,255,0.1); 
 	border-radius: 8px; 
-	padding: 1.2rem; 
-	margin-bottom: 1.5rem;
+	padding: 1.2rem;
+  margin-top: 0.75rem;
+	margin-bottom: 0.75rem;
 	position: inside;
-}
-
-.summary a {
-	text-decoration: none;
-	color: var(--sbb-red);
 }
 
 a {
 	text-decoration: none;
 }
-
-a.int{
+/* Verschiedene Klassen für Links (verschiedene Farben) */
+a.int, span.int {
 	color: var(--night-gold);
 }
-a.oeva{
+a.oeva, span.oeva {
 	color: var(--sbb-red);
 }
-a.ext{
+a.ext, span.ext {
 	color: var(--sob-green);
   font-weight: bold;
 }
 
+summary.summary-title {
+  margin: -1.2rem -1.2rem;
+	padding: 1.2rem 1.2rem;
+  cursor: pointer;
+}
 .summary-title {
-	font-size: 18px;
+	font-size: 22px;
+  font-weight: bold;
 }
 .summary-subtitle {
 	font-size: 16px;
@@ -111,10 +122,13 @@ a.ext{
 	display: none;
 }
 
-.summary, .card li, ol {
+.summary, .card, li, ol {
 	list-style-position: inside;
 }
 
+table {
+	margin-top: 10px;
+}
 table, th, td {
   border: 2px solid var(--border);
   background: --var(--board-row);
@@ -123,7 +137,7 @@ table, th, td {
   font-family: monospace;
   font-size: medium;
 }
-td {
+td, th {
   padding-left: 5px;
 }
 
@@ -313,9 +327,9 @@ caption, th {
   width: 100%;      /* Nutzt auf dem Smartphone die volle Breite */
   position: relative;
   margin: 20px auto; 
-  background-color: #1a1a1a; /* Dunkler Hintergrund lässt Screenshots gut wirken */
+  background-color: var(--board-bg); /* Dunkler Hintergrund lässt Screenshots gut wirken */
   border-radius: 12px;       /* Abgerundete Ecken im Smartphone-Stil */
-  box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+  /* box-shadow: 0 4px 15px rgba(0,0,0,0.15); */
   overflow: hidden;
 }
 
@@ -349,7 +363,7 @@ img[usemap] {
   padding: 15px;
   text-align: center;
   width: 100%;
-  border-top: 1px solid #333;
+  /* border-top: 1px solid #333; */
 }
 
 /* Pfeile zum Klicken */
@@ -359,29 +373,30 @@ img[usemap] {
   top: 50%;
   transform: translateY(-50%);
   padding: 16px;
-  color: white;
+  color: black;
   font-weight: bold;
   font-size: 18px;
-  background-color: rgba(0,0,0,0.3);
+  background-color: var(--plat-change);
   user-select: none;
   transition: 0.3s ease;
   z-index: 10;
 }
 
-.next { right: 0; border-radius: 3px 0 0 3px; }
-.prev { left: 0; border-radius: 0 3px 3px 0; }
+/* Form next/prev Button unterschiedlich ob rechts oder links */
+.next { right: 0; border-radius: 4px 0 0 4px; }
+.prev { left: 0; border-radius: 0 4px 4px 0; }
 
 .prev:hover, .next:hover {
-  background-color: rgba(0,0,0,0.8);
+  background-color: var(--sob-green);
 }
 
 /* Animation beim Wechseln */
 .fade {
-  animation: fadeEffect 0.8s;
+  animation: fadeEffect 1.8s;
 }
 
 @keyframes fadeEffect {
-  from { opacity: 0.4; } 
+  from { opacity: 0.0; } 
   to { opacity: 1; }
 }
 
