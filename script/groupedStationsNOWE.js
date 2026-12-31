@@ -5,6 +5,11 @@
 // bzw. includedStations.
 window.groupedStations = {
     'Vignogn': ['Vignogn, vitg', 'Vignogn, Baselgia'],
+    'Surcasti': ['Uors, Surcasti'],
+    'Meschino': ['Miralago', 'Miralago, Stazione'],
+    //Pinus Dinger
+    'Ins [Gleis 11]': ['Ins', 'Ins, Bahnhof'],
+    'Zürich, Pass. Sihlquai': ['Zürich HB', 'Zürich, Sihlquai/HB'],
     'Langenthal, Schoren': ['Langenthal, Schoren-Ochsen', 'Langenthal, Schoren-Eisbahn'],
 };
 
