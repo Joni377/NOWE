@@ -6,11 +6,13 @@
 window.groupedStations = {
     'Vignogn': ['Vignogn, vitg', 'Vignogn, Baselgia'],
     'Surcasti': ['Uors, Surcasti'],
-    'Meschino': ['Miralago', 'Miralago, Stazione'],
-    'Giarsun': ['Guarda', 'Guarda, staziun'],
-    'Schlarigna': ['Celerina', 'Celerina, Cresta Palace', 'Celerina, Punt Schlattain', 'Celerina, Centrum'],
-    'Schlarigna Staz': ['Celerina Staz', 'Celerina, Buogl'],
+    'Meschino': ['Miralago'],
+    'Giarsun': ['Guarda'],
+    'Schlarigna': ['Celerina],
+    'Schlarigna Staz': ['Celerina Staz],
     'Casti': ['Tiefencastel'],
+    'Chur Stadt': ['Chur Altstadt'],
+    'Rötörötörö': ['Litzirüti']
     //Pinus Dinger
     'Ins [Gleis 11]': ['Ins', 'Ins, Bahnhof'],
     'Zürich, Pass. Sihlquai': ['Zürich HB', 'Zürich, Sihlquai/HB'],
@@ -20,4 +22,5 @@ window.groupedStations = {
 // Kürzel bzw. Alternativnamen, die direkt auf eine Gruppe zeigen (Eingabe in Großbuchstaben)
 window.groupedStationAliases = {
     'VIG': 'Vignogn',
+    'LTSC': 'Langenthal, Schoren'
 };
