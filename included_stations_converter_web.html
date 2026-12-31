@@ -98,6 +98,7 @@
         .button-group { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 1.5rem; }
         button.primary { background: #3b82f6; border-color: #3b82f6; }
         button.confirm { background: var(--sbb-red); border-color: var(--sbb-red); animation: pulse 2s infinite; }
+        button.copy-final { margin-top: 10px; width: 100%; text-align: center; }
         button.download-final { background: #10b981; border-color: #10b981; font-weight: bold; margin-top: 10px; width: 100%; text-align: center; }
         
         @keyframes pulse {
@@ -153,6 +154,7 @@
             <div class="upload-section">
                 <label class="upload-label">1. DIDOK-CSV Datei (Dienststellendatei)</label>
                 <input type="file" id="didokFile" accept=".csv" />
+                <textarea id="didokInput" placeholder="Oder CSV-Inhalt hier einfügen"></textarea>
                 <div id="didokInfo"></div>
             </div>
 
@@ -176,8 +178,10 @@
         let didokRawData = null;
         let finalIdResult = null;
         let textPreviewString = ""; 
+        let finalJsOutput = "";
 
         const didokFile = document.getElementById('didokFile');
+        const didokInput = document.getElementById('didokInput');
         const analyzeBtn = document.getElementById('analyzeBtn');
         const confirmBtn = document.getElementById('confirmBtn');
         const didokInfo = document.getElementById('didokInfo');
@@ -186,12 +190,8 @@
         const statusDiv = document.getElementById('status');
         const previewContainer = document.getElementById('previewContainer');
 
-        didokFile.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-
+        function parseDidokText(text) {
             try {
-                const text = await file.text();
                 const lines = text.split('\n');
                 const rawList = [];
 
@@ -221,6 +221,14 @@
             } catch (err) {
                 didokInfo.innerHTML = `<div class="file-info error">✗ Fehler: ${err.message}</div>`;
             }
+        }
+
+        didokFile.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) parseDidokText(await file.text());
+        });
+        didokInput.addEventListener('input', () => {
+            if (didokInput.value.trim()) parseDidokText(didokInput.value);
         });
 
         // STUFE 1: Ortsbasierte Gruppierung & Text-Vorschau
@@ -234,7 +242,9 @@
 
             setTimeout(() => {
                 const filter = filterInput.value.trim().toLowerCase();
-                const whitelistLines = whitelistInput.value.split('\n').map(w => w.trim().toLowerCase()).filter(w => w);
+                const whitelistLines = whitelistInput.value.split('\n')
+                    .map(w => w.trim().toLowerCase().replace(/^\((.*)\)$/, '$1').trim())
+                    .filter(w => w);
 
                 const cityGroups = {};
 
@@ -358,6 +368,7 @@
                     jsOutput += '\n';
                 });
                 jsOutput += '};\n';
+                finalJsOutput = jsOutput;
 
                 statusDiv.innerHTML = `<div class="status success">✅ IDs erfolgreich generiert! Klicke unten auf den grünen Button, um die Datei zu speichern.</div>`;
                 
@@ -367,6 +378,7 @@
                 idBox.innerHTML = `
                     <span class="preview-title" style="margin-top:15px;">Generierter JavaScript-Code (DIDOK-IDs):</span>
                     <div class="output-preview id-preview">${jsOutput.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                    <button class="copy-final" id="finalCopyBtn">Code kopieren</button>
                     <button class="download-final" id="finalDownloadBtn">⬇️ Datei herunterladen (includedStationsNOWE.js)</button>
                 `;
                 
@@ -376,9 +388,17 @@
 
                 confirmBtn.style.display = 'none';
 
-                // Event-Listener für den frisch generierten Download-Button aktivieren
+                document.getElementById('finalCopyBtn').addEventListener('click', async () => {
+                    try {
+                        await navigator.clipboard.writeText(finalJsOutput);
+                        statusDiv.innerHTML = '<div class="status success">✅ Formatierter JavaScript-Code kopiert.</div>';
+                    } catch (err) {
+                        statusDiv.innerHTML = '<div class="status error">✗ Kopieren nicht möglich. Bitte die Vorschau manuell kopieren.</div>';
+                    }
+                });
+
                 document.getElementById('finalDownloadBtn').addEventListener('click', () => {
-                    const blob = new Blob([jsOutput], { type: 'text/javascript' });
+                    const blob = new Blob([finalJsOutput], { type: 'text/javascript;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
@@ -393,5 +413,8 @@
         });
     </script>
 </body>
-<footer style="padding: 14px; font-size: 12px; color: var(--text-dim); text-align: center;">Zum Manual: <a href="/manual.html">manual.html</a></footer>
+<footer class="page-footer">
+    <a href="./manual/">Manual</a><br>
+    <a href="./GTFS/">Fahrtensuche</a>
+</footer>
 </html>

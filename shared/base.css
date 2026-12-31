@@ -1,0 +1,53 @@
+html,
+body {
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+}
+
+body {
+    padding-top: 0;
+}
+
+#app-header {
+    /* sticky statt fixed: Header bleibt im Fluss (wie in Arrival), nichts verschwindet darunter */
+    position: sticky;
+    top: 0;
+    background: var(--header-bg, #061030);
+    opacity: 1;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding-left: calc(14px + env(safe-area-inset-left));
+    padding-right: calc(14px + env(safe-area-inset-right));
+}
+
+#fav-bar {
+    /* 1px Überlappung unter den Header (z-index 20), sonst blitzt bei Subpixel-Höhen ein Spalt */
+    top: calc(var(--header-h, calc(52px + env(safe-area-inset-top))) - 1px);
+}
+
+input,
+select,
+button {
+    font-size: 16px;
+}
+
+#date-input,
+#time-input {
+    font-size: 16px;
+}
+
+#stop-search-wrapper {
+    position: relative;
+}
+
+#stop-dropdown {
+    top: 100%;
+    left: 0;
+    right: 0;
+    min-width: 0;
+}
+
+#modal-content {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}

@@ -1,7 +1,9 @@
+import { resolveOperatorName } from '../shared/operators.js';
+import { categoryFromMode } from '../shared/service-category.js';
 // ─── Konfiguration ────────────────────────────────────────────────────────────
 
 const TRIP_API_CONFIG = {
-    PROXY_URL:     './trip-proxy.php',
+    PROXY_URL:     new URL('./trip-proxy.php', import.meta.url).href,
     REQUESTOR_REF: 'NOWE26'
 };
 
@@ -129,7 +131,7 @@ function parseSituations(xmlDoc) {
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
-function parseTripInfoResponse(xmlString) {
+function parseTripInfoResponse(xmlString, swissJourneyId, operatingDay) {
     const parser  = new DOMParser();
     const xmlDoc  = parser.parseFromString(xmlString, 'text/xml');
 
@@ -156,21 +158,33 @@ function parseTripInfoResponse(xmlString) {
     };
 
     const trainNumber  = g(svc, 'TrainNumber');
+    const serviceJourneyId = g(svc, 'JourneyRef') || swissJourneyId;
+    const serviceOperatingDay = g(svc, 'OperatingDayRef') || operatingDay;
     const publicCode   = g(svc, 'PublicCode');
     const destination  = svc.getElementsByTagName('DestinationText')[0]
                             ?.getElementsByTagName('Text')[0]?.textContent?.trim() || '';
     const operatorRef  = svc.getElementsByTagName('siri:OperatorRef')[0]?.textContent?.trim()
                       || svc.getElementsByTagName('OperatorRef')[0]?.textContent?.trim()
                       || '';
+    const operatorName = resolveOperatorName(operatorRef, g(svc, 'OperatorName'));
 
-    // Kategorie: ProductCategory/ShortName/Text, Fallback Mode/ShortName/Text
+    // Service-Attribute (Fahrplanänderung, Niederflur, ...) wie in der Abfahrtstabelle
+    const serviceAttributes = [];
+    for (const attr of svc.getElementsByTagName('Attribute')) {
+        const text = attr.getElementsByTagName('UserText')[0]
+            ?.getElementsByTagName('Text')[0]?.textContent?.trim();
+        if (!text) continue;
+        serviceAttributes.push({ text, code: attr.getElementsByTagName('Code')[0]?.textContent?.trim() || '' });
+    }
+
+    // Kategorie: ProductCategory/ShortName/Text, Fallback Mode/ShortName/Text, dann PtMode (z.B. bus -> B)
     const prodCat = svc.getElementsByTagName('ProductCategory')[0];
     const category = prodCat
         ? prodCat.getElementsByTagName('ShortName')[0]
-              ?.getElementsByTagName('Text')[0]?.textContent?.trim() || publicCode
+              ?.getElementsByTagName('Text')[0]?.textContent?.trim() || categoryFromMode(svc) || publicCode
         : (svc.getElementsByTagName('Mode')[0]
               ?.getElementsByTagName('ShortName')[0]
-              ?.getElementsByTagName('Text')[0]?.textContent?.trim() || publicCode);
+              ?.getElementsByTagName('Text')[0]?.textContent?.trim() || categoryFromMode(svc) || publicCode);
 
     // ── PreviousCalls (schon abgefahrene Stops) ─────────────────────────────
     const previousCalls = result.getElementsByTagName('PreviousCall');
@@ -213,9 +227,10 @@ function parseTripInfoResponse(xmlString) {
         const name = c.getElementsByTagName('StopPointName')[0]
                       ?.getElementsByTagName('Text')[0]?.textContent?.trim() || 'Unbekannt';
 
-        // Quay-Extraktion: Versuche mehrere Orte
-        // 1. PlannedQuay direkt im Call
-        let quay = c.getElementsByTagName('PlannedQuay')[0]?.textContent?.trim() || '';
+        const plannedQuay = c.getElementsByTagName('PlannedQuay')[0]?.textContent?.trim() || '';
+        const estimatedQuay = c.getElementsByTagName('EstimatedQuay')[0]?.textContent?.trim() || '';
+        // Quay-Extraktion: geplantes Gleis, mit Fallback auf Referenz oder IST-Gleis
+        let quay = plannedQuay;
         
         // 2. Falls leer, versuche im StopPoint/PlannedQuayRef
         if (!quay) {
@@ -225,7 +240,7 @@ function parseTripInfoResponse(xmlString) {
         
         // 3. Falls noch leer, versuche EstimatedQuay
         if (!quay) {
-            quay = c.getElementsByTagName('EstimatedQuay')[0]?.textContent?.trim() || '';
+            quay = estimatedQuay;
         }
 
         const nameSuffix = c.getElementsByTagName('NameSuffix')[0]
@@ -260,13 +275,20 @@ function parseTripInfoResponse(xmlString) {
 
         // Request Stop (Halt auf Verlangen)
         const isRequestStop = c.getElementsByTagName('RequestStop')[0]?.textContent === 'true';
+        const unplannedStop = c.getElementsByTagName('UnplannedStop')[0]?.textContent?.trim().toLowerCase() === 'true';
+        const cancelled = c.getElementsByTagName('NotServicedStop')[0]?.textContent?.trim().toLowerCase() === 'true';
 
         stops.push({
             name,
 			stopPointRef,
             quay,
+            plannedQuay,
+            estimatedQuay,
+            platformChanged: Boolean(plannedQuay && estimatedQuay && plannedQuay !== estimatedQuay),
             accessibility,  // 'ACCESSIBLE' | 'ALT_TRANSPORT' | null
             requestStop:    isRequestStop,  // Halt auf Verlangen
+            unplannedStop,
+            cancelled,
             isThisCall: callData.isThisCall,  // Markiert den aktuellen Stop
             arrival: {
                 timetabled: arrTT  ? utcToLocalISO(arrTT)  : null,
@@ -281,12 +303,19 @@ function parseTripInfoResponse(xmlString) {
         });
     });
 
-    const trip = { 
+    const lastArrival = stops.at(-1)?.arrival?.estimated || stops.at(-1)?.arrival?.timetabled;
+    const isFinal = Boolean(lastArrival && Date.now() - new Date(lastArrival).getTime() > 10 * 60 * 1000);
+    const trip = {
+        swissJourneyId: serviceJourneyId,
+        operatingDay: serviceOperatingDay,
+        isFinal,
         trainNumber, 
         line: publicCode, 
         category, 
         destination, 
         operatorRef, 
+        operatorName,
+        serviceAttributes,
         stops,
         situations    // ← Situations hinzufügen
     };
@@ -329,5 +358,5 @@ export async function fetchTripInfo(swissJourneyId, operatingDay = null) {
     }
 
     const xml = await response.text();
-    return parseTripInfoResponse(xml);
+    return parseTripInfoResponse(xml, swissJourneyId.trim(), operatingDay);
 }

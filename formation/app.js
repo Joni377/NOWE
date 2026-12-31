@@ -3,8 +3,15 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById('date').value = new Date().toISOString().split('T')[0];
 
     const trainInput = document.getElementById('trainNumber');
+    const evuSelect = document.getElementById('evu');
     const urlParams = new URLSearchParams(window.location.search);
+    
     const trainParam = urlParams.get('train');
+    const evuParam = urlParams.get('evu');
+
+    if (evuParam && evuSelect) {
+        evuSelect.value = evuParam;
+    }
 
     if (trainParam && trainInput) {
         trainInput.value = trainParam;
@@ -144,16 +151,88 @@ async function fetchFormation() {
 
         <div class="formation-title">Formation</div>
         <div class="formation-grid" id="vehiclesContainer"></div>
+
+        <div class="related-journeys" aria-label="Verbundene Fahrten">
+            <div class="related-journey">
+                <span class="related-journey-label">Vorherige Fahrt</span>
+                <a class="related-journey-value" id="previousTrainNumber">-</a>
+            </div>
+            <div class="related-journey">
+                <span class="related-journey-label">Nachfolgende Fahrt</span>
+                <a class="related-journey-value" id="nextTrainNumber">-</a>
+            </div>
+        </div>
     `;
 
     resultDiv.innerHTML = html;
 
     window.formationData = {
         vehicles: vehicles,
-        stops: stops
+        stops: stops,
+        relationships: foundData.relationships || []
     };
 
+    updateRelatedJourneys(foundData.relationships || []);
+
     updateFormationView(0);
+}
+
+function updateRelatedJourneys(relationships) {
+    // Mapping der TOCodes auf die entsprechenden EVU-Kürzel
+    const toCodeMap = {
+        '33': 'BLSP',
+        '11': 'SBBP',
+        '82': 'SOB',
+        '86': 'zb',
+        '53': 'TPF',
+        '72': 'RhB',
+        '65': 'THURBO',
+        '43': 'CJ',
+        '73': 'TRN',
+    };
+
+    const previousJourney = relationships.find((relationship) =>
+        relationship.vehicleRelationshipDetails?.direction === 'V'
+    );
+    const nextJourney = relationships.find((relationship) =>
+        relationship.vehicleRelationshipDetails?.direction === 'N'
+    );
+
+    // Vorherige Fahrt verarbeiten
+    const prevMeta = previousJourney?.advancedJourneyInformation1?.trainMetaInformation;
+    const prevNumber = prevMeta?.trainNumber;
+    const prevToCode = prevMeta?.toCode;
+    const prevElement = document.getElementById('previousTrainNumber');
+    
+    if (prevNumber) {
+        prevElement.textContent = prevNumber;
+        let prevUrl = `./?train=${encodeURIComponent(prevNumber)}`;
+        if (prevToCode && toCodeMap[prevToCode]) {
+            prevUrl += `&evu=${encodeURIComponent(toCodeMap[prevToCode])}`;
+        }
+        prevElement.href = prevUrl;
+    } else {
+        prevElement.textContent = '-';
+        prevElement.removeAttribute('href');
+    }
+
+    // Nachfolgende Fahrt verarbeiten
+    const nextMeta = nextJourney?.advancedJourneyInformation1?.trainMetaInformation;
+    const nextNumber = nextMeta?.trainNumber;
+    const nextToCode = nextMeta?.toCode;
+    const nextElement = document.getElementById('nextTrainNumber');
+
+    if (nextNumber) {
+        nextElement.textContent = nextNumber;
+        let nextUrl = `./?train=${encodeURIComponent(nextNumber)}`;
+        if (nextToCode && toCodeMap[nextToCode]) {
+            nextUrl += `&evu=${encodeURIComponent(toCodeMap[nextToCode])}`;
+        }
+        nextElement.href = nextUrl;
+    } else {
+        nextElement.textContent = '-';
+        nextElement.removeAttribute('href');
+    }
 }
 
 function updateFormationView(stopIdx) {
