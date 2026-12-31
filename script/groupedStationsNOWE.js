@@ -6,10 +6,10 @@
 window.groupedStations = {
     'Vignogn': ['Vignogn, vitg', 'Vignogn, Baselgia'],
     'Surcasti': ['Uors, Surcasti'],
-    'Meschino': ['Miralago', 'Miralago, Stazione'],
-    'Giarsun': ['Guarda', 'Guarda, staziun'],
-    'Schlarigna': ['Celerina', 'Celerina, Cresta Palace', 'Celerina, Punt Schlattain', 'Celerina, Centrum'],
-    'Schlarigna Staz': ['Celerina Staz', 'Celerina, Buogl'],
+    'Meschino': ['Miralago'],
+    'Giarsun': ['Guarda'],
+    'Schlarigna': ['Celerina],
+    'Schlarigna Staz': ['Celerina Staz],
     'Casti': ['Tiefencastel'],
     //Pinus Dinger
     'Ins [Gleis 11]': ['Ins', 'Ins, Bahnhof'],
