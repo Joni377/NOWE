@@ -104,7 +104,6 @@ window.combinedStations = {
 	'Bern Bümpliz Nord, Bahnhof': ['Bern, Fellerstrasse', 'Bern Bümpliz Nord', 'Bern Bümpliz Nord, Bahnhof'],
 	'Liebefeld': ['Liebefeld', 'Liebefeld, Liebefeld Park'],
 	'Liebefeld, Liebefeld Park': ['Liebefeld', 'Liebefeld, Liebefeld Park'],
-	'Ins [Gleis 11]': ['Ins', 'Ins, Bahnhof'],
 	'Oberdorf SO': ['Oberdorf SO', 'Oberdorf SO, Endhalt'],
 	'Oberdorf SO, Endhalt': ['Oberdorf SO', 'Oberdorf SO, Endhalt'],
 	'Schlieren, Heimeliweg': ['Urdorf', 'Schlieren, Heimeliweg'],
@@ -121,7 +120,6 @@ window.combinedStations = {
 	'Adliswil, Sihlau': ['Sihlau', 'Adliswil, Sihlau'],
 	'Wildpark-Höfli': ['Wildpark-Höfli', 'Langnau am Albis, Zelg'],
 	'Langnau am Albis, Zelg': ['Wildpark-Höfli', 'Langnau am Albis, Zelg'],
-	'Zürich, Pass. Sihlquai': ['Zürich HB', 'Zürich, Sihlquai/HB'],
 	'Zürich, Saalsporthalle': ['Zürich, Saalsporthalle', 'Zürich Saalsporthalle'],
 	'Zürich Saalsporthalle': ['Zürich, Saalsporthalle', 'Zürich Saalsporthalle', 'Zürich, Sihlcity'],
 	'Zürich, Sihlcity': ['Zürich, Sihlcity', 'Zürich Saalsporthalle'],
@@ -146,8 +144,6 @@ window.combinedStations = {
 	'Olten, Schützenmatt': ['Olten, Leberngasse', 'Olten, Schützenmatt'],
 	'Balsthal, Thalbrücke': ['Balsthal, Thalbrücke', 'Thalbrücke'],
 	'Thalbrücke': ['Balsthal, Thalbrücke', 'Thalbrücke'],
-	'Vignogn': ['Vignogn, vitg', 'Vignogn, Baselgia'],
-	'Bern, Postautostation ': ['Bern, Hauptbahnhof'],
 	'Däniken SO': ['Däniken, Bahnhof', 'Däniken SO'],
 	'Däniken, Bahnhof': ['Däniken, Bahnhof', 'Däniken SO'],
 	'Fribourg/Freiburg': ['Fribourg/Freiburg', 'Fribourg/Freiburg, gare rout.', 'Fribourg/Freiburg, Pl. gare', 'Fribourg/Freiburg, Richemond/gare', 'Fribourg/Freiburg, gare/Tivoli', 'Fribourg/Freiburg, gare/Colisée'],
@@ -202,7 +198,7 @@ window.combinedStations = {
 	'Sion, poste/gare': ['Sion, gare sud', 'Sion','Sion, Gare Bus Sédunois','Sion, poste/gare'],
 	'Sion, Gare Bus Sédunois': ['Sion, gare sud', 'Sion','Sion, Gare Bus Sédunois','Sion, poste/gare'],
 
-	
+	//Engiadina e Bernina
 	'Samnaun-Ravaisch, Bergbahnen': ['Samnaun-Ravaisch, Bergbahnen', 'Samnaun-Ravaisch (Bergbahn)'],
 	'Samnaun-Ravaisch (Bergbahn)': ['Samnaun-Ravaisch, Bergbahnen', 'Samnaun-Ravaisch (Bergbahn)'],
 	'Scuol, Clozza': ['Scuol, Clozza', 'Scuol, Pütvia'],
@@ -269,7 +265,6 @@ window.combinedStations = {
 	'Curtinatsch': ['Bernina Lagalb', 'Bernina, Lagalbbahn', 'Curtinatsch'],
 	'Ospizio Bernina': ['Ospizio Bernina', 'Ospizio Bernina, Albergo'],
 	'Ospizio Bernina, Albergo': ['Ospizio Bernina', 'Ospizio Bernina, Albergo'],
-	'Meschino': ['Miralago', 'Miralago, Stazione'],
 	'Brusio': ['Brusio', 'Brusio, Posta'],
 	'Brusio, Posta': ['Brusio', 'Brusio, Posta'],
 	'Campascio': ['Campascio', 'Campascio, Strada'],
@@ -277,9 +272,10 @@ window.combinedStations = {
 	'Tirano': ['Tirano', 'Tirano, Stazione', 'Tirano FS'],
 	'Tirano, Stazione': ['Tirano', 'Tirano, Stazione', 'Tirano FS'],
 	'Tirano FS': ['Tirano', 'Tirano, Stazione', 'Tirano FS'],
-    '8718206': ['8718206', '8753362'], //Mulhouse + Gare Centrale
-    '8753362': ['8718206', '8753362'], //Mulhouse + Gare Centrale
+
 	//das isch Kommentar
+	'8718206': ['8718206', '8753362'], //Mulhouse + Gare Centrale
+    '8753362': ['8718206', '8753362'], //Mulhouse + Gare Centrale
 	'Baden': ['Baden', 'Baden, Bahnhof West', 'Baden, Bahnhof Ost', 'Baden, Postautostation'],
 	'Baden, Bahnhof West': ['Baden', 'Baden, Bahnhof West', 'Baden, Bahnhof Ost', 'Baden, Postautostation'],
 	'Baden, Bahnhof Ost': ['Baden', 'Baden, Bahnhof West', 'Baden, Bahnhof Ost', 'Baden, Postautostation'],
