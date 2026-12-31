@@ -9,7 +9,6 @@ window.groupedStations = {
     'Meschino': ['Miralago', 'Miralago, Stazione'],
     //Pinus Dinger
     'Ins [Gleis 11]': ['Ins', 'Ins, Bahnhof'],
-    'Bern, Postautostation ': ['Bern, Hauptbahnhof'],
     'Zürich, Pass. Sihlquai': ['Zürich HB', 'Zürich, Sihlquai/HB'],
     'Langenthal, Schoren': ['Langenthal, Schoren-Ochsen', 'Langenthal, Schoren-Eisbahn'],
 };
